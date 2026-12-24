@@ -14,3 +14,7 @@ node_modules/
 .omc/
 build/
 .react-router/
+
+# Playwright
+test-results/
+playwright-report/

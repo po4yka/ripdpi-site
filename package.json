@@ -9,6 +9,7 @@
     "preview": "vite preview --outDir build/client",
     "typecheck": "react-router typegen && tsc",
     "lint": "eslint .",
+    "test": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run build",
     "prepare": "simple-git-hooks"
   },
@@ -42,6 +43,7 @@
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@react-router/dev": "^8.5.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",

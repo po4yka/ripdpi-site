@@ -4,14 +4,15 @@ import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
 const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
 const SUBTITLE = "text-xl leading-tight font-semibold tracking-[-0.02em]";
-const LINK = "underline decoration-current/40 underline-offset-4 hover:decoration-current";
+// A tall box round one line of text, so a finger finds it.
+const LINK = "inline-flex min-h-11 items-center underline decoration-current/40 underline-offset-4 hover:decoration-current";
 const BODY = "mt-3 max-w-[46ch] font-mono text-[0.9375rem] leading-relaxed text-pretty opacity-80";
 
 /** The plain page under the story: what the app does, how, the common questions, and the download once more. */
 export function Details() {
   return (
     <div data-details className="relative bg-night text-night-light">
-      <section aria-labelledby="features-title" className={SECTION}>
+      <section id="features" aria-labelledby="features-title" className={SECTION}>
         <h2 id="features-title" className={TITLE}>
           What it does
         </h2>
@@ -58,7 +59,7 @@ export function Details() {
         </ol>
       </section>
 
-      <section aria-labelledby="faq-title" className={SECTION}>
+      <section id="questions" aria-labelledby="faq-title" className={SECTION}>
         <h2 id="faq-title" className={TITLE}>
           Questions
         </h2>
@@ -85,7 +86,7 @@ export function Details() {
             ↓
           </span>
         </a>
-        <p className="flex flex-wrap gap-x-8 gap-y-3 font-mono text-sm">
+        <p className="flex flex-wrap gap-x-8 font-mono text-sm">
           <a href={UNIVERSAL_APK_URL} className={LINK}>
             Universal build
           </a>
@@ -106,16 +107,20 @@ export function Details() {
           ))}
         </ol>
       </section>
+    </div>
+  );
+}
 
-      <footer className="mx-auto flex w-full max-w-(--content-max) flex-wrap gap-x-8 gap-y-3 border-t border-current/15 px-(--gutter) py-8 font-mono text-sm">
+export function Footer() {
+  return (
+      <footer className="relative mx-auto flex w-full max-w-(--content-max) flex-wrap items-center gap-x-8 border-t border-current/15 px-(--gutter) py-8 font-mono text-sm">
         <span className="opacity-70">RIPDPI · Android 8.1+ · AGPL-3.0</span>
-        <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+        <a href={REPO_URL} className={LINK}>
           Source code
         </a>
-        <a href={RELEASES_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+        <a href={RELEASES_URL} className={LINK}>
           Releases
         </a>
       </footer>
-    </div>
   );
 }

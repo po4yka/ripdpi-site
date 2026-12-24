@@ -1,12 +1,12 @@
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { useHydrated, useReducedMotion, useWebGL2 } from "~/lib/environment";
+import { useHydrated, useReducedMotion, useSaveData, useWebGL2 } from "~/lib/environment";
 import { SceneBoundary } from "~/scene/SceneBoundary";
 import { APK_URL, CHAPTERS, DESCRIPTION, RELEASES_URL, REPO_URL, SITE, TITLE, type Chapter } from "~/story/chapters";
-import { Details } from "~/story/Details";
+import { Details, Footer } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
 import { Mark } from "~/story/Mark";
@@ -125,8 +125,12 @@ export default function Home() {
   // A scene that failed or lost its context counts as no WebGL: the page goes on with the line drawings.
   const [sceneFailed, setSceneFailed] = useState(false);
   const failScene = useCallback(() => setSceneFailed(true), []);
-  const webgl = useWebGL2() && !sceneFailed;
+  const saveData = useSaveData();
+  const webgl = useWebGL2() && !saveData && !sceneFailed;
   const reduced = useReducedMotion();
+  // The pause button stops all that moves by itself. Scrolling still moves the story: that motion is the reader's.
+  const [paused, setPaused] = useState(false);
+  const loops = useRef<gsap.core.Tween[]>([]);
   const [sceneReady, setSceneReady] = useState(false);
   const inScene = webgl && sceneReady;
   const [markGone, setMarkGone] = useState(false);
@@ -183,48 +187,87 @@ export default function Home() {
       });
 
       // To a chapter: just past its start, where its words are in and its scene has all its play ahead.
-      const go = (i: number) =>
-        window.scrollTo({
-          top: trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length,
-          behavior: reduced ? "auto" : "smooth",
-        });
+      // While a smooth scroll runs, `goal` is where it ends, so quick key presses add up; the reader's own scroll
+      // drops it.
+      let goal: { chapter: number; top: number } | null = null;
+      const dropGoal = () => void (goal = null);
+      // The address names the chapter, so it can be shared. Replaced, not pushed: Back must leave the page.
+      const name = (i: number) =>
+        history.replaceState(history.state, "", i ? `#${CHAPTERS[i]!.id}` : location.pathname + location.search);
+      const onScrollEnd = () => {
+        if (goal && Math.abs(window.scrollY - goal.top) < 2) goal = null;
+        // An address that names a chapter follows the reader's own scroll too.
+        const named = CHAPTERS.findIndex((chapter) => `#${chapter.id}` === location.hash);
+        if (!goal && named >= 0 && named !== current) name(current);
+      };
+      const go = (i: number) => {
+        const top = trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length;
+        goal = { chapter: i, top };
+        window.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+        name(i);
+      };
       const onRail = (e: MouseEvent) => {
         e.preventDefault();
         go(rail.indexOf(e.currentTarget as HTMLElement));
       };
       // The arrow and page keys step by chapter: the story is too long to walk in key-sized scrolls.
       const onKey = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.defaultPrevented) return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return dropGoal();
         // Under the story the page is plain, and the keys scroll it as usual.
         if (window.scrollY > trigger.end) return;
         const step = e.key === "ArrowDown" || e.key === "PageDown" ? 1 : e.key === "ArrowUp" || e.key === "PageUp" ? -1 : 0;
-        const to = current + step;
-        if (!step || to < 0 || to >= CHAPTERS.length) return;
+        const to = (goal?.chapter ?? current) + step;
+        if (!step) return dropGoal();
+        // A key held down goes one chapter at a time, not through all of them at once.
+        if (e.repeat && goal) return e.preventDefault();
+        if (to < 0 || to >= CHAPTERS.length) return;
         e.preventDefault();
         go(to);
       };
       rail.forEach((a) => a.addEventListener("click", onRail));
       window.addEventListener("keydown", onKey);
+      window.addEventListener("scrollend", onScrollEnd);
+      window.addEventListener("wheel", dropGoal, { passive: true });
+      window.addEventListener("pointerdown", dropGoal);
       return () => {
         rail.forEach((a) => a.removeEventListener("click", onRail));
         window.removeEventListener("keydown", onKey);
+        window.removeEventListener("scrollend", onScrollEnd);
+        window.removeEventListener("wheel", dropGoal);
+        window.removeEventListener("pointerdown", dropGoal);
       };
     },
     { scope: root, dependencies: [reduced, inScene], revertOnUpdate: true },
   );
 
-  // The mark draws itself on while the scene loads, and the scroll cue nods.
+  // The scroll cue nods, and the line drawings move, until the reader pauses them.
+  useGSAP(
+    () => {
+      loops.current = [];
+      if (reduced) return;
+      const loop = { ease: "sine.inOut", repeat: -1, yoyo: true };
+      const select = gsap.utils.selector(root);
+      loops.current.push(gsap.to(select("[data-cue-arrow]"), { ...loop, y: 6, duration: 0.9 }));
+      // The line drawings, where they stand in for the scene: the ghosts float and the scanner sweeps.
+      select("[data-bob]").forEach((el) => {
+        loops.current.push(gsap.to(el, { ...loop, y: -5, duration: 1.7, delay: gsap.utils.random(0, 3) }));
+      });
+      select("[data-sweep]").forEach((el) => {
+        loops.current.push(gsap.fromTo(el, { rotation: -8, svgOrigin: "214 62" }, { ...loop, rotation: 10, svgOrigin: "214 62", duration: 2.4 }));
+      });
+    },
+    { scope: root, dependencies: [reduced, webgl], revertOnUpdate: true },
+  );
+  // After the tweens above are made, so a pause also holds the ones that a failed scene brings in.
+  useEffect(() => {
+    loops.current.forEach((tween) => tween.paused(paused));
+  }, [paused, reduced, webgl]);
+
+  // The mark draws itself on while the scene loads.
   useGSAP(
     () => {
       if (reduced) return;
-      gsap.to("[data-cue-arrow]", { y: 6, duration: 0.9, ease: "sine.inOut", repeat: -1, yoyo: true });
-      // The line drawings, where they stand in for the scene: the ghosts float and the scanner sweeps.
-      gsap.to("[data-bob]", { y: -5, duration: 1.7, ease: "sine.inOut", repeat: -1, yoyo: true, stagger: { each: 0.35, from: "random" } });
-      gsap.fromTo(
-        "[data-sweep]",
-        { rotation: -8, svgOrigin: "214 62" },
-        { rotation: 10, svgOrigin: "214 62", duration: 2.4, ease: "sine.inOut", repeat: -1, yoyo: true },
-      );
       gsap
         .timeline()
         .to("[data-mark] path", { strokeDashoffset: 0, duration: 1, ease: "power2.inOut", stagger: 0.12 })
@@ -251,14 +294,28 @@ export default function Home() {
 
   return (
     <div ref={root} className="relative bg-night text-night-light">
+      <a
+        href="#features"
+        className="sr-only font-mono text-sm focus:not-sr-only focus:fixed focus:top-4 focus:left-1/2 focus:z-30 focus:-translate-x-1/2 focus:bg-night focus:px-5 focus:py-3"
+      >
+        Skip the story
+      </a>
       <header
         data-header
-        className="fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
+        className="fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between gap-2 px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
       >
         <a href="/" className="flex items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-5" />
           RIPDPI
         </a>
+        <nav aria-label="Page" className="ml-auto flex bg-night/80 sm:mr-4 sm:gap-2">
+          <a href="#features" className="flex min-h-10 items-center px-1.5 underline-offset-4 hover:underline max-sm:tracking-normal sm:px-3">
+            Features
+          </a>
+          <a href="#questions" className="flex min-h-10 items-center px-3 underline-offset-4 hover:underline max-sm:hidden">
+            Questions
+          </a>
+        </nav>
         {/* The one signal-coloured thing on the first screen, where the scene itself has no live path yet. */}
         <a
           href={APK_URL}
@@ -269,19 +326,40 @@ export default function Home() {
       </header>
 
       {/* The rail: one tick for each chapter, the current one in the signal colour. */}
-      <nav data-rail-nav aria-label="Chapters" className="fixed top-1/2 right-1 z-20 flex -translate-y-1/2 flex-col sm:right-4">
+      <div data-rail-nav className="fixed top-1/2 right-1 z-20 flex -translate-y-1/2 flex-col items-end sm:right-4">
+      <nav aria-label="Chapters" className="flex flex-col">
         {CHAPTERS.map((chapter) => (
           <a
             key={chapter.id}
             href={`#${chapter.id}`}
             data-rail
             aria-label={chapter.caption}
-            className="group flex h-7 w-9 items-center justify-end pr-2"
+            className="group relative flex h-7 w-9 items-center justify-end pr-2 [@media(pointer:coarse)_and_(min-height:650px)]:h-9 [@media(max-height:500px)]:h-6"
           >
+            {/* The name of the chapter, for a pointer or the keyboard; a screen reader has it from the label. */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-full mr-1 bg-night px-3 py-1.5 font-mono text-xs whitespace-nowrap opacity-0 transition-opacity duration-(--duration-quick) group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              {chapter.caption}
+            </span>
             <span className="block h-0.5 w-3 bg-current opacity-45 transition-[width,opacity] duration-(--duration-quick) ease-(--ease-standard) group-hover:w-5 group-hover:opacity-100 group-aria-[current=true]:w-6 group-aria-[current=true]:bg-signal-night group-aria-[current=true]:opacity-100" />
           </a>
         ))}
       </nav>
+      {hydrated && !reduced && (
+        <button
+          type="button"
+          aria-label={paused ? "Play motion" : "Pause motion"}
+          onClick={() => setPaused((p) => !p)}
+          className="flex size-10 cursor-pointer items-center justify-end pr-2 opacity-70 hover:opacity-100"
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true" className="size-3 fill-current">
+            <path d={paused ? "M2 0 12 6 2 12Z" : "M1 0h3.5v12H1zM7.5 0H11v12H7.5z"} />
+          </svg>
+        </button>
+      )}
+      </div>
 
       {/* Shown on the first screen only, and only where the page can take it away again. */}
       {hydrated && (
@@ -295,13 +373,14 @@ export default function Home() {
         </div>
       )}
 
+      <main>
       <div ref={storyEl} className="relative">
       {/* Scene layer: stays on screen for the whole story. Without WebGL it is empty, and the frames draw the story. */}
       <div className="sticky top-0 h-dvh overflow-hidden" aria-hidden="true">
         {webgl && (
           <SceneBoundary onFail={failScene}>
             <Suspense fallback={null}>
-              <StoryScene animate={!reduced} onReady={() => setSceneReady(true)} onLost={failScene} />
+              <StoryScene animate={!reduced && !paused} still={reduced} onReady={() => setSceneReady(true)} onLost={failScene} />
             </Suspense>
           </SceneBoundary>
         )}
@@ -311,7 +390,7 @@ export default function Home() {
 
       {/* The sections give the story its scroll length. In the browser their words sit in one fixed frame and
           cross-fade by story position; without JavaScript each section shows its own words as it passes. */}
-      <main className="pointer-events-none relative -mt-[100dvh]">
+      <div className="pointer-events-none relative -mt-[100dvh]">
         {CHAPTERS.map((chapter, i) => (
           <section key={chapter.id} id={chapter.id} data-chapter className="h-[170vh]">
             <div data-frame className={hydrated ? "pointer-events-none fixed inset-0" : "sticky top-0 h-dvh"}>
@@ -324,10 +403,12 @@ export default function Home() {
             </div>
           </section>
         ))}
-      </main>
+      </div>
       </div>
 
       <Details />
+      </main>
+      <Footer />
     </div>
   );
 }

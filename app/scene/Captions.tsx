@@ -38,6 +38,12 @@ export function Captions() {
   const fov = useThree((s) => (s.camera as THREE.PerspectiveCamera).fov);
   const texts = useRef<({ fillOpacity: number; position: THREE.Vector3; visible: boolean } | null)[]>([]);
   const aspect = size.width / size.height;
+  // The captions start at the left edge of the page's own words. The push in of the camera spreads the frame by up to
+  // a tenth, so they stand a little nearer to the middle than that edge.
+  const start = useMemo(() => {
+    const left = document.querySelector("[data-header] a")?.getBoundingClientRect().left ?? 0;
+    return Math.min(0.43, (0.5 - left / size.width) / 1.08);
+  }, [size.width]);
   const layout = CHAPTERS.map((ch, i) => {
     const shot = shotAt(i, aspect);
     const distance = shot.z * backOff(aspect) - DEPTH;
@@ -57,7 +63,7 @@ export function Captions() {
     const middle = shot.lookY + (far - 1) * 0.8 + (rise * -DEPTH) / (shot.z * far);
     const top = middle + room;
     const y = Math.min(shot.lookY + height * (shot.caption ?? 0.27), top - block / 2);
-    return { x: shot.lookX - width * 0.43, y, maxWidth, fontSize };
+    return { x: shot.lookX - width * start, y, maxWidth, fontSize };
   });
 
   useFrame(() => {
