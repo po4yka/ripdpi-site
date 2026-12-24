@@ -37,7 +37,7 @@ One scroll, one night, one 3D landscape. The page retells the onboarding of the 
 | `checkpoint` | Names, sealed. | Encrypted DNS: the checkpoint cannot read where you go |
 | `trouble` | Find the break. | Diagnostics show where the path fails |
 | `connect` | One tap. | A local VPN or proxy |
-| `barrier` | Straight through. | Packet strategies, applied on the device |
+| `barrier` | Straight through. | It splits and reshapes packets, so the filter finds no match |
 | `relay` | Bring your relay. | Relays you control; ours are invite-only |
 | `night` | Always on. | Remembers each network and follows every handover |
 | `get` | Get RIPDPI | The download |

@@ -21,7 +21,7 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: "checkpoint", caption: "Names, sealed.", note: "Encrypted DNS. The checkpoint cannot read where you go.", station: 36 },
   { id: "trouble", caption: "Find the break.", note: "Diagnostics show where the path fails.", station: 54 },
   { id: "connect", caption: "One tap.", note: "A local VPN or proxy. Your packets pass as ghosts.", station: 72 },
-  { id: "barrier", caption: "Straight through.", note: "Packet strategies, applied on the device.", station: 90 },
+  { id: "barrier", caption: "Straight through.", note: "It splits and reshapes packets, so the filter finds no match.", station: 90 },
   { id: "relay", caption: "Bring your relay.", note: "Relays you control. Ours are invite-only.", station: 108 },
   { id: "night", caption: "Always on.", note: "Remembers each network. Follows every handover.", station: 134 },
   { id: "get", caption: "Get RIPDPI", station: 134 },

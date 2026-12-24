@@ -1,4 +1,5 @@
 import { CHAPTERS } from "~/story/chapters";
+import { smoothstep } from "~/story/progress";
 
 /**
  * Where the camera stands for each chapter, relative to the chapter's station: low, close, looking up a little, so
@@ -15,6 +16,8 @@ export interface Shot {
   caption?: number;
   /** The widest the caption may run, as a share of the frame width, so it wraps before it reaches the props. */
   captionWidth?: number;
+  /** How far the camera moves along the road during the chapter, to keep up with its action. */
+  travel?: number;
 }
 
 const SHOTS: Record<string, Shot> = {
@@ -23,7 +26,7 @@ const SHOTS: Record<string, Shot> = {
   checkpoint: { x: 1, y: 1.6, z: 13.5, lookX: 0.4, lookY: 3.6 },
   trouble: { x: -1, y: 1.6, z: 14.5, lookX: 0, lookY: 3.6 },
   connect: { x: 0.5, y: 1.8, z: 15, lookX: 1, lookY: 4.4 },
-  barrier: { x: 0, y: 1.8, z: 15, lookX: 0.8, lookY: 4.4 },
+  barrier: { x: 0.4, y: 1.8, z: 15.5, lookX: 1, lookY: 4.4 },
   relay: { x: 0, y: 1.6, z: 14, lookX: 0.6, lookY: 3.8 },
   night: { x: -0.5, y: 1.5, z: 13, lookX: 0.5, lookY: 3.8 },
   get: { x: 2.5, y: 3.2, z: 19, lookX: 2.5, lookY: 6.2 },
@@ -42,7 +45,7 @@ const WIDE: Record<string, Partial<Shot>> = {
   // The ghost that taps stands left of the device, nearer the camera: the shot turns left to keep all of it.
   connect: { x: -1.2, lookX: -0.7, caption: 0.32 },
   // On one line these two run into the moon, so they take two.
-  barrier: { captionWidth: 0.6 },
+  barrier: { x: -1.1, lookX: -0.5, captionWidth: 0.6, travel: 1.7 },
   relay: { captionWidth: 0.6 },
   night: { caption: 0.31 },
   // The download button stands at the foot of the frame on the left: the stone and the ghost keep to the right of it.
@@ -61,8 +64,8 @@ const TALL: Record<string, Partial<Shot>> = {
   trouble: { x: -2, lookX: -1 },
   // The phone, the arc and the wall: the tap and what it opens.
   connect: { x: -2, lookX: -1.5 },
-  // The three barriers, and not the globe after them.
-  barrier: { lookX: 0, z: 17 },
+  // The packet at one barrier, large enough to read: the camera goes along with it to the globe.
+  barrier: { x: -6.1, lookX: -6.1, z: 14, travel: 12.7 },
   // The crate and the device: the delivery, and not the ghost that watches it.
   relay: { x: -1.1, lookX: -1.1, z: 16 },
   night: { x: 0.5, lookX: 1.5, z: 17 },
@@ -82,3 +85,12 @@ export function shotAt(i: number, aspect: number): Shot {
 export function backOff(aspect: number): number {
   return Math.min(1.7, Math.max(1, 1.78 / aspect));
 }
+
+/** How far the camera has moved along the road at story position `c`. It gives the place back on the way to the next station. */
+export function travelAt(c: number, aspect: number): number {
+  const i = Math.max(0, Math.floor(c));
+  return (shotAt(i, aspect).travel ?? 0) * smoothstep(0.23, 0.55, c - i) * (1 - smoothstep(0.6, 1, c - i));
+}
+
+/** The eased travel of the camera, set by the director for every frame. The captions move with it. */
+export const dolly = { x: 0 };

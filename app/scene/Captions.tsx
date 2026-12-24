@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { CHAPTERS } from "~/story/chapters";
 import { chapterShown } from "~/story/progress";
 import { smoothstep, useChapter, usePalette } from "./kit";
-import { backOff, shotAt } from "./shots";
+import { backOff, dolly, shotAt } from "./shots";
 import { FONT } from "./Tomb";
 
 /** The captions stand in the landscape, behind the props, so the stone, the wall and the ghosts pass in front. */
@@ -74,6 +74,8 @@ export function Captions() {
       const a = i === 0 ? 1 - smoothstep(0.16, 0.28, c) : chapterShown(i, c);
       t.visible = a > 0.005;
       t.fillOpacity = a;
+      // The words keep their place in the frame while the camera follows the action.
+      t.position.x = layout[i]!.x + dolly.x;
       // Rises a little as it comes in, and keeps rising as it goes.
       t.position.y = layout[i]!.y + (1 - smoothstep(-0.12, 0.1, c - i)) * -0.6 + smoothstep(0.5, 0.8, c - i) * 0.6;
     });

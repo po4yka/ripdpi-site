@@ -171,21 +171,36 @@ function ConnectDrawing() {
   );
 }
 
+/** A packet with a name, or a part of one, from its left edge and its middle. */
+function Packet({ x, y, w, name, refused = false }: { x: number; y: number; w: number; name: string; refused?: boolean }) {
+  return (
+    <g>
+      <rect className={refused ? "danger" : undefined} x={x} y={y - 13} width={w} height={26} rx={2} />
+      <text x={x + w / 2} y={y + 5} textAnchor="middle" fontSize={13} letterSpacing={0}>
+        {name}
+      </text>
+    </g>
+  );
+}
+
 function BarrierDrawing() {
   return (
     <>
       <Ground />
-      {[110, 210, 310].map((x, i) => (
+      {/* The whole name is refused. It splits, and no barrier finds it in the halves. */}
+      <Packet x={22} y={142} w={108} name="EXAMPLE.ORG" refused />
+      <path className="danger" d="M142 136l12 12M154 136l-12 12" />
+      <path d="M40 162l-6 22M100 162l6 22" strokeDasharray="3 4" opacity={0.6} />
+      <Packet x={8} y={206} w={46} name="EXAM" />
+      <Packet x={68} y={206} w={74} name="PLE.ORG" />
+      {[160, 204, 248].map((x) => (
         <g key={x}>
-          <rect x={x} y={150} width={40} height={GROUND - 150} rx={3} />
-          {/* The eye of a passed barrier turns to the signal, and the barrier cracks. */}
-          <circle className={i < 2 ? "signal lit" : "danger lit"} cx={x + 20} cy={166} r={5} />
-          {i < 2 && <path d={`M${x + 20} 176l6 14-9 16 8 16`} opacity={0.6} />}
+          <path d={`M${x} ${GROUND}V186a16 16 0 0 1 32 0V${GROUND}M${x + 7} ${GROUND}V187a9 9 0 0 1 18 0V${GROUND}`} />
+          <circle className="signal lit" cx={x + 16} cy={158} r={6} />
         </g>
       ))}
-      <Ghost x={62} y={236} s={1.1} />
-      <Ghost x={230} y={236} s={1.1} outline />
-      <Globe x={424} />
+      <Packet x={290} y={206} w={108} name="EXAMPLE.ORG" />
+      <Globe x={440} />
     </>
   );
 }
