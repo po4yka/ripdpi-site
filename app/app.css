@@ -36,6 +36,12 @@
   --ease-decelerate: var(--ease-decelerate);
 }
 
+/* The first screen has two layouts: `stage` where there is room beside the stone, `foot` everywhere else. */
+@custom-variant stage (@media (orientation: landscape) and (min-width: 640px));
+@custom-variant foot (@media not ((orientation: landscape) and (min-width: 640px)));
+/* A phone on its side, or a small one upright. */
+@custom-variant short (@media (max-height: 600px));
+
 @layer base {
   html {
     background: var(--night);

@@ -1,5 +1,6 @@
-import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
+import { CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
 import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
+import { DownloadButton } from "./DownloadButton";
 
 const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
@@ -77,15 +78,7 @@ export function Details() {
         <h2 id="get-title" className={TITLE}>
           Get RIPDPI
         </h2>
-        <a
-          href={APK_URL}
-          className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
-        >
-          Download for Android
-          <span aria-hidden="true" className="transition-transform duration-(--duration-quick) group-hover/cta:translate-y-0.5">
-            ↓
-          </span>
-        </a>
+        <DownloadButton />
         <p className="flex flex-wrap gap-x-8 font-mono text-sm">
           <a href={UNIVERSAL_APK_URL} className={LINK}>
             Universal build
