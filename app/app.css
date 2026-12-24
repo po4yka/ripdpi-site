@@ -58,6 +58,24 @@
   }
 }
 
+/* The first title stands where the scene puts its 3D caption (Captions.tsx, shots.ts), so the hand-over hardly moves it. */
+.first-title {
+  /* From the 16vh that the frame keeps free. On a short screen the 3D caption stands under the header. */
+  margin-top: calc(max(14.1vh, 7.2rem) - 16vh);
+  margin-left: 6.7%;
+  font-size: min(15.7vh, 11vw);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+}
+@media (orientation: portrait) {
+  .first-title {
+    margin-top: calc(27.5vh - 16vh);
+    margin-left: 5.1%;
+    font-size: min(15.7vh, 11.7vw);
+  }
+}
+
 /* Until the scene has a frame, and without WebGL, the scene layer shows the app mark: the ghost in the tombstone.
    Its lines wait undrawn for the page to draw them on. */
 .story-mark {
@@ -76,11 +94,14 @@
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
 }
-@media (prefers-reduced-motion: reduce) {
-  .story-mark path {
-    fill-opacity: 1;
-    stroke: none;
-  }
+/* Where a scene is on its way, the mark waits on the place of the stone: it fills the frame, in the frame's pixels. */
+.story-mark[data-placed] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  translate: none;
+  /* The foot of the stone is dim, so the note reads over its lines. */
+  mask-image: linear-gradient(to top, rgb(0 0 0 / 0.2) 14vh, black 32vh);
 }
 
 /* A pool of night behind small words, with soft sides: the bright cable of the scene and the lines of the drawings

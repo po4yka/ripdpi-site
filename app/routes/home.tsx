@@ -10,7 +10,9 @@ import { Details, Footer } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
 import { Mark } from "~/story/Mark";
+import type { TitlePlace } from "~/story/opening";
 import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
+import { useOpening } from "~/story/useOpening";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -77,10 +79,15 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
       <Heading
         {...(inScene ? {} : { "data-fade": "" })}
         className={
-          inScene ? "sr-only" : "text-[clamp(3.25rem,min(11vw,17vh),10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
+          inScene
+            ? "sr-only"
+            : first
+              ? "first-title"
+              : "text-[clamp(3.25rem,min(11vw,17vh),10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
         }
       >
-        {chapter.caption}
+        {/* The opening moves the words inside the heading, so it does not work against the fade of the heading. */}
+        {first ? <span data-title className="block">{chapter.caption}</span> : chapter.caption}
       </Heading>
       <div data-fade className="mt-auto flex flex-col items-start gap-6">
         {chapter.note && (
@@ -131,9 +138,11 @@ export default function Home() {
   // The pause button stops all that moves by itself. Scrolling still moves the story: that motion is the reader's.
   const [paused, setPaused] = useState(false);
   const loops = useRef<gsap.core.Tween[]>([]);
-  const [sceneReady, setSceneReady] = useState(false);
-  const inScene = webgl && sceneReady;
-  const [markGone, setMarkGone] = useState(false);
+  // Where the first caption stands in the scene, once the scene has drawn it.
+  const [title, setTitle] = useState<TitlePlace | null>(null);
+  // Then the opening hands the page over: only after it is the story on screen the scene's.
+  const [opened, setOpened] = useState(false);
+  const inScene = webgl && opened;
 
   useGSAP(
     () => {
@@ -290,33 +299,7 @@ export default function Home() {
     loops.current.forEach((tween) => tween.paused(paused));
   }, [paused, reduced, webgl]);
 
-  // The mark draws itself on while the scene loads.
-  useGSAP(
-    () => {
-      if (reduced) return;
-      gsap
-        .timeline()
-        .to("[data-mark] path", { strokeDashoffset: 0, duration: 1, ease: "power2.inOut", stagger: 0.12 })
-        .to("[data-mark] path", { fillOpacity: 1, strokeOpacity: 0, duration: 0.5, ease: "power1.out" }, "-=0.35");
-    },
-    { scope: root, dependencies: [reduced, webgl], revertOnUpdate: true },
-  );
-
-  // Once the scene has a frame, the mark gives way to the tombstone it stands for.
-  useGSAP(
-    () => {
-      if (!inScene) return;
-      // It grows a little as it goes, toward the size of the stone behind it.
-      gsap.to("[data-mark]", {
-        opacity: 0,
-        scale: reduced ? 1 : 1.2,
-        duration: reduced ? 0 : 0.45,
-        ease: "power1.out",
-        onComplete: () => setMarkGone(true),
-      });
-    },
-    { scope: root, dependencies: [inScene], revertOnUpdate: true },
-  );
+  useOpening({ root, hydrated, webgl, reduced, paused, title, opened, onOpen: setOpened });
 
   return (
     <div ref={root} className="relative bg-night text-night-light">
@@ -404,11 +387,13 @@ export default function Home() {
       {/* Scene layer: stays on screen for the whole story. Without WebGL it is empty, and the frames draw the story. */}
       <div className="sticky top-0 h-dvh overflow-hidden" aria-hidden="true">
         {webgl && (
-          <SceneBoundary onFail={failScene}>
-            <Suspense fallback={null}>
-              <StoryScene animate={!reduced && !paused} still={reduced} onReady={() => setSceneReady(true)} onLost={failScene} />
-            </Suspense>
-          </SceneBoundary>
+          <div data-scene className={inScene ? "absolute inset-0" : "absolute inset-0 opacity-0"}>
+            <SceneBoundary onFail={failScene}>
+              <Suspense fallback={null}>
+                <StoryScene animate={!reduced && !paused} still={reduced} onReady={setTitle} onLost={failScene} />
+              </Suspense>
+            </SceneBoundary>
+          </div>
         )}
         {/* The foot of the frame goes back into the night, so the notes read over the grass, and the scene has no
             edge where the plain page takes over from it. */}
@@ -421,10 +406,11 @@ export default function Home() {
         {CHAPTERS.map((chapter, i) => (
           <section key={chapter.id} id={chapter.id} data-chapter className="h-[170vh]">
             <div data-frame className={hydrated ? "pointer-events-none fixed inset-0" : "sticky top-0 h-dvh"}>
-              {/* Behind the words: the mark on the first chapter, until the scene has drawn a frame and it fades
-                  into it; without WebGL the mark stays, and each later chapter has its line drawing. */}
+              {/* Behind the words: the mark on the first chapter, until its lines stand on the stone of the scene; without WebGL the mark stays, and each later chapter has its line drawing. */}
               <div data-fade className="absolute inset-0">
-                {i === 0 ? !(markGone && webgl) && <Mark /> : !webgl && <Drawing id={chapter.id} />}
+                {/* A new element for each kind of mark: one that moved from its own place to the place of the stone would count
+                    as a layout shift, and one that goes back would still have the lines of the stone. */}
+                {i === 0 ? !inScene && <Mark key={`${webgl} ${reduced}`} /> : !webgl && <Drawing id={chapter.id} />}
               </div>
               <Caption chapter={chapter} first={i === 0} inScene={inScene} />
             </div>

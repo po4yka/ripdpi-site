@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { backOff, type Clear, type Shot } from "./shots";
+import { backOff, cameraAt, type Clear, type Shot } from "./shots";
 
 /** The captions stand in the landscape, behind the props, so the stone, the wall and the ghosts pass in front. */
 export const DEPTH = -4.5;
@@ -85,11 +85,11 @@ export const FIRST_PUSHES: readonly number[] = [1, 0.95];
 
 /** The cameras of a shot, one for each push, at the place and with the aim of the `Director` in StoryScene. */
 export function captionCameras(shot: Shot, aspect: number, fov: number, pushes: readonly number[]): THREE.PerspectiveCamera[] {
-  const far = backOff(aspect);
+  const at = cameraAt(shot, aspect);
   return pushes.map((push) => {
     const camera = new THREE.PerspectiveCamera(fov, aspect);
-    camera.position.set(shot.x, shot.y + (far - 1) * 1.6, shot.z * far * push);
-    camera.lookAt(shot.lookX, shot.lookY + (far - 1) * 0.8, 0);
+    camera.position.set(at.x, at.y, at.z * push);
+    camera.lookAt(at.lookX, at.lookY, 0);
     camera.updateMatrixWorld();
     return camera;
   });

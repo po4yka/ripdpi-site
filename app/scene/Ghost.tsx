@@ -2,7 +2,9 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { opening } from "~/story/opening";
 import { pointer, radialTexture, smoothstep, toPointer, usePalette, useSceneTime } from "./kit";
+import { EYES } from "./outline";
 import { sheetGeometry } from "./sheet";
 
 /** One halo for every ghost: the texture never changes, so thirteen copies would only fill memory. */
@@ -11,7 +13,10 @@ let ghostHalo: THREE.Texture | undefined;
 const eyesAt = new THREE.Vector3();
 const gaze = new THREE.Vector2();
 /** The height of the eyes over the hem. */
-const EYES_Y = 2.2;
+const EYES_Y = EYES.y;
+/** The sheet's own light, and the light it throws on the ground. */
+const SHINE = 0.18;
+const LAMP = 5;
 
 const ghostKey = () => "ghost";
 
@@ -51,7 +56,7 @@ function ghostShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms:
       `float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)))), 1.5);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, diffuse, uPhase * 0.7);
       gl_FragColor.a *= mix(1.0, 0.05 + 0.95 * rim, uPhase);
-      float eye = length((vec2(abs(vSheet.x - uEyes.x) - 0.52, vSheet.y - uEyes.y)) / max(uEyes.zw, 1e-3));
+      float eye = length((vec2(abs(vSheet.x - uEyes.x) - ${EYES.x}, vSheet.y - uEyes.y)) / max(uEyes.zw, 1e-3));
       float soft = fwidth(eye);
       float seen = vSheet.z > 0.0 ? 1.0 - smoothstep(1.0 - soft, 1.0 + soft, eye) : 0.0;
       gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uEyeColor, diffuse, uPhase), seen);
@@ -138,6 +143,7 @@ export function Ghost({
   const body = useRef<THREE.Group>(null!);
   const sheet = useRef<THREE.MeshStandardMaterial>(null!);
   const aura = useRef<THREE.MeshBasicMaterial>(null);
+  const lamp = useRef<THREE.PointLight>(null);
   const lean = useRef(0);
 
   useFrame((frame, delta) => {
@@ -177,7 +183,9 @@ export function Ghost({
     sheet.current.depthWrite = solid;
     sheet.current.depthTest = solid;
     uniforms.uFade.value = s.fade;
-    if (aura.current) aura.current.opacity = 0.1 * s.fade * (1 - s.phase * 0.7);
+    if (aura.current) aura.current.opacity = 0.1 * s.fade * (1 - s.phase * 0.7) * opening.light;
+    sheet.current.emissiveIntensity = SHINE * opening.light;
+    if (lamp.current) lamp.current.intensity = LAMP * opening.light;
 
     // Blink now and then; look toward the motion.
     const blink = (t * 0.19 + id * 0.37) % 1 > 0.965 ? 0.12 : s.open;
@@ -185,7 +193,7 @@ export function Ghost({
     const shown = Math.min(1, Math.max(0, (s.fade - 0.3) / 0.5));
     const eye = small ? 1.4 : 1;
     const e = uniforms.uEyes.value;
-    e.z = 0.155 * shown * eye;
+    e.z = EYES.w * shown * eye;
     e.w = 0.37 * blink * shown * eye;
     // The eyes go to the reader's pointer while it moves; at rest they look where the ghost goes.
     const follow = pointer.idle < 4;
@@ -211,13 +219,13 @@ export function Ghost({
           </mesh>
         )}
         {/* Well in front of the sheet: a light close to the hem burns a white spot in it. */}
-        {light && <pointLight position={[0, 0.5, 2.4]} color={palette.sheet} intensity={5} distance={8} decay={1.6} />}
+        {light && <pointLight ref={lamp} position={[0, 0.5, 2.4]} color={palette.sheet} intensity={LAMP} distance={8} decay={1.6} />}
         <mesh geometry={geometry}>
           <meshStandardMaterial
             ref={sheet}
             color={palette.sheet}
             emissive={palette.sheet}
-            emissiveIntensity={0.18}
+            emissiveIntensity={SHINE}
             roughness={0.85}
             onBeforeCompile={compile}
             // Every ghost compiles to the same program.

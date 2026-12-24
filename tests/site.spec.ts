@@ -55,6 +55,48 @@ test("a lost WebGL context brings the line drawings back", async ({ page }) => {
   await expectFallback(page);
 });
 
+/** Runs `act` in the page on a frame of the opening, while the scene comes in under the drawn mark. */
+const inOpening = (page: Page, act: "pause" | "lose") =>
+  page.waitForFunction(
+    (act) => {
+      const layer = document.querySelector("[data-scene]");
+      const share = layer ? Number(getComputedStyle(layer).opacity) : 0;
+      if (share === 0 || share === 1) return false;
+      if (act === "pause") document.querySelector<HTMLElement>("[aria-label='Pause motion']")!.click();
+      else document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext();
+      return true;
+    },
+    act,
+    { timeout: 45_000, polling: "raf" },
+  );
+
+test("a context lost in the opening brings the whole mark back", async ({ page, request }) => {
+  const outlines = (html: string) =>
+    [...html.slice(html.indexOf("<svg data-mark")).split("</svg>")[0]!.matchAll(/ (?:d|transform|viewBox)="([^"]+)"/g)].map((m) => m[1]);
+  const drawn = outlines(await (await request.get("/")).text());
+  expect(drawn).toHaveLength(5);
+  await page.goto("/");
+  await inOpening(page, "lose");
+  await expectFallback(page);
+  expect(outlines(await page.locator("[data-mark]").evaluate((el) => el.outerHTML.replace(/^<svg.*? data-mark/, "<svg data-mark")))).toEqual(drawn);
+});
+
+test("the pause button holds the opening, and a scroll ends it", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (e) => errors.push(e));
+  await page.goto("/");
+  await inOpening(page, "pause");
+  await page.waitForTimeout(2500);
+  await expect(page.locator("h1")).not.toHaveClass(/sr-only/);
+  await expect(page.locator("[data-mark]")).toBeAttached();
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await sceneReady(page);
+  await expect(page.locator("[data-mark]")).toHaveCount(0);
+  await page.setViewportSize({ width: 700, height: 520 });
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+});
+
 test("a visitor who saves data does not get the scene", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));

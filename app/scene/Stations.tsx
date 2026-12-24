@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { CHAPTERS } from "~/story/chapters";
+import { opening } from "~/story/opening";
 import { Board } from "./Board";
 import { Crow, type CrowState } from "./Crow";
 import { burst, crossed } from "./Effects";
@@ -26,6 +27,7 @@ import {
   SealedName,
   type LampLight,
 } from "./Props";
+import { GHOST_AT } from "./outline";
 import { Tree } from "./Scenery";
 import { cord, merged } from "./shapes";
 import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
@@ -49,7 +51,7 @@ export function RipStation() {
   const time = useSceneTime();
   const x0 = station("rip");
   const tomb = useRef<TombState>({ carving: 0, cracked: 0, tilt: 0 });
-  const ghost = useGhostState({ position: [x0, 1, TOMB_FRONT + 0.05], scale: 1.4, still: true });
+  const ghost = useGhostState({ position: [x0, GHOST_AT.y, GHOST_AT.z], scale: GHOST_AT.scale, still: true });
   const crow = useRef<CrowState>({ position: new THREE.Vector3(), flying: 0, head: 0, visible: false });
 
   const cracks = useRef(Infinity);
@@ -61,8 +63,9 @@ export function RipStation() {
     const rise = smoothstep(0.06, 0.24, p);
     const glide = smoothstep(0.24, 0.42, p);
     const g = ghost.current;
-    g.position.set(x0, mix(1, TOMB_H + 1.2, rise), mix(TOMB_FRONT + 0.05, 0.4, rise)).lerp(REST.set(x0 + 4.6, 0.9, 1.6), glide);
-    g.scale = mix(1.4, 1, rise);
+    g.position.set(x0, mix(GHOST_AT.y, TOMB_H + 1.2, rise), mix(GHOST_AT.z, 0.4, rise)).lerp(REST.set(x0 + 4.6, 0.9, 1.6), glide);
+    g.scale = mix(GHOST_AT.scale, 1, rise);
+    g.open = opening.eyes;
     g.still = rise < 0.01;
     // An outline as it rises through the stone and over it; solid again once it is clear.
     g.phase = smoothstep(0.02, 0.3, rise) * (1 - smoothstep(0.1, 0.7, glide));
