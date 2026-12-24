@@ -42,7 +42,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
+      # The build reads the latest app release. Without a token, GitHub limits the requests of a shared runner.
       - run: npm run check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Uses the Chrome of the runner image, so there is no browser to download.
       - name: Browser tests

@@ -7,7 +7,7 @@ const story = CHAPTERS.filter((c) => c.note).map((c) => `- **${c.caption}** ${c.
 const MARKDOWN = [
   `# ${TITLE}`,
   `> ${DESCRIPTION}`,
-  `[Download for Android (arm64)](${APK_URL}) · Android 8.1+ · AGPL-3.0 · [Source code](${REPO_URL})`,
+  `[Download for Android (arm64)](${APK_URL}) · Android 8.1+ · [Source code](${REPO_URL}) (AGPL-3.0)`,
   "## The story",
   story.join("\n"),
   "## How it works",

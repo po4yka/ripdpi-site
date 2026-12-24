@@ -7,8 +7,8 @@ const PATHS = [
 
 /**
  * The app mark, drawn in place of the scene until the scene has a frame, and for good where there is no WebGL. Its
- * lines start undrawn (`.story-mark` in app.css) and the page draws them on with GSAP; without JavaScript and under
- * reduced motion the mark stands complete.
+ * lines start undrawn (`.story-mark` in app.css) and the page draws them on with GSAP (`useOpening`); without
+ * JavaScript the mark stands complete.
  */
 export function Mark() {
   return (

@@ -1,9 +1,10 @@
 import { RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+import { openFace, type Bore } from "./Bore";
 import { Shadow } from "./Ghost";
 import { arc, hash, radialTexture, useMaterials, usePalette, useSceneTime, type Palette } from "./kit";
 import { block, cord, merged, normalMap, rod, toned } from "./shapes";
@@ -142,22 +143,24 @@ function wireShape(w: number, d: number): THREE.BufferGeometry {
 let bricks: ReturnType<typeof brickMaps> | undefined;
 
 /** A brick tower, as the wall of the app's Wall and Connect scenes, with a coping and wire on its top. */
-export function BrickTower({ x, w = 2.2, h = 7.5, d = 2.2 }: { x: number; w?: number; h?: number; d?: number }) {
+export function BrickTower({ x, w = 2.2, h = 7.5, d = 2.2, bore }: { x: number; w?: number; h?: number; d?: number; bore?: Bore }) {
   const palette = usePalette();
   const { ink, stone } = useMaterials();
   // The two walls of the route share one drawing of the bricks.
   const maps = (bricks ??= brickMaps(palette));
   const shapes = useMemo(() => ({ wall: wallShape(w, h, d), wire: wireShape(w, d) }), [w, h, d]);
   useEffect(() => () => (shapes.wall.dispose(), shapes.wire.dispose()), [shapes]);
+  // The wall that the camera rides through opens on the way in.
+  const face = useCallback((m: THREE.MeshStandardMaterial | null) => void (m && bore && openFace(m, bore, palette)), [bore, palette]);
   return (
     <group position={[x, 0, 0]}>
       <Shadow x={0} w={w * 0.75} d={d * 0.6} />
       <mesh geometry={shapes.wall}>
-        <meshStandardMaterial map={maps.map} normalMap={maps.normal} emissive={palette.paper} emissiveMap={maps.map} emissiveIntensity={0.05} roughness={0.95} />
+        <meshStandardMaterial ref={face} map={maps.map} normalMap={maps.normal} emissive={palette.paper} emissiveMap={maps.map} emissiveIntensity={0.05} roughness={0.95} />
       </mesh>
       {/* The coping, and the wire along it. */}
       <RoundedBox args={[w + 0.34, 0.24, d + 0.34]} radius={0.05} smoothness={2} position={[0, h + 0.11, 0]} material={stone} />
-      <mesh geometry={shapes.wire} position={[0, h + 0.2, 0]} material={ink} />
+      <mesh geometry={shapes.wire} position={[0, h + 0.2, 0]} material={ink} userData={{ fine: true }} />
     </group>
   );
 }
@@ -193,7 +196,7 @@ function standShape(): THREE.BufferGeometry {
 
 let stand: THREE.BufferGeometry | undefined;
 
-/** The open internet: a globe on a stand, as in the app. It takes the tint of the signal when the tunnel is there. */
+/** The open internet: a globe on a stand, as in the app. It takes the tint of the signal when the front passes. */
 export function Globe({ x, scale = 1 }: { x: number; scale?: number }) {
   const palette = usePalette();
   const { ink } = useMaterials();
@@ -217,7 +220,7 @@ export function Globe({ x, scale = 1 }: { x: number; scale?: number }) {
       </mesh>
       {/* The axis leans, as a desk globe's does; the grid turns about it. */}
       <group position={[0, 2.4, 0]} rotation-z={-0.41}>
-        <mesh ref={lines} geometry={globeGrid()} material={ink} />
+        <mesh ref={lines} geometry={globeGrid()} material={ink} userData={{ fine: true }} />
       </group>
       <mesh geometry={(stand ??= standShape())} material={ink} />
     </group>
@@ -289,28 +292,6 @@ export function AppMark({ position, glyph = 0 }: { position: [number, number, nu
   );
 }
 
-/**
- * The key of the tunnel, as it shows on the device's screen (ConnectScene.kt): a bow, a shaft and two teeth. The
- * station gives the material, so it can light the key and let it breathe.
- */
-export function Key({ material }: { material: THREE.Material }) {
-  return (
-    <group>
-      <mesh position={[-0.2, 0, 0]} material={material}>
-        <ringGeometry args={[0.09, 0.17, 28]} />
-      </mesh>
-      <mesh position={[0.15, 0, 0]} material={material}>
-        <planeGeometry args={[0.4, 0.07]} />
-      </mesh>
-      {[0.2, 0.31].map((x) => (
-        <mesh key={x} position={[x, -0.09, 0]} material={material}>
-          <planeGeometry args={[0.07, 0.13]} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 /** The sealed name the ghost carries over its head (CheckpointScene.kt, card): a paper card with a padlock. It floats in
  * front of the stamp's path, so the stamp comes down behind it.
  */
@@ -337,14 +318,14 @@ export function SealedName() {
   );
 }
 
-/** The lens the ghost takes along the line (TroubleScene.kt): a ring with a faint glass, on a short handle. */
+/** The lens the ghost takes along the line (TroubleScene.kt): a ring with a faint glass, held out at the ghost's side. */
 export function Lens() {
   const palette = usePalette();
   const { ink } = useMaterials();
   const glass = useMemo(() => glassMaterial(palette.paper, 0.03, 0.34), [palette]);
   useEffect(() => () => glass.dispose(), [glass]);
   return (
-    <group position={[-1.6, -1.2, 0.3]}>
+    <group position={[-2.2, 1, 0.3]}>
       <mesh material={ink}>
         <torusGeometry args={[0.9, 0.07, 12, 64]} />
       </mesh>
@@ -352,7 +333,7 @@ export function Lens() {
       <mesh material={glass} scale={[0.88, 0.88, 0.3]} userData={{ noShadow: true }}>
         <sphereGeometry args={[1, 48, 24]} />
       </mesh>
-      <mesh position={[0.9, 0.9, 0]} rotation-z={-Math.PI / 4} material={ink}>
+      <mesh position={[1.17, -0.46, 0]} rotation-z={1.2} material={ink}>
         <cylinderGeometry args={[0.07, 0.07, 0.75, 8]} />
       </mesh>
     </group>
@@ -459,7 +440,7 @@ export function LampPost({ x, lamp }: { x: number; lamp: (l: LampLight | null) =
       <Shadow x={0} w={0.42} d={0.24} />
       <mesh geometry={(postIron ??= postShape())} material={ink} />
       <group position={[0, LAMP_Y, 0]} userData={{ noShadow: true }}>
-        <mesh>
+        <mesh userData={{ far: true }}>
           <sphereGeometry args={[0.15, 20, 14]} />
           <meshBasicMaterial ref={core} color={palette.ink} />
         </mesh>
@@ -476,7 +457,8 @@ export function LampPost({ x, lamp }: { x: number; lamp: (l: LampLight | null) =
 }
 
 /**
- * Glass: clear where the eye looks through its wall, and as bright as `edge` where it looks along it. The product of
+ * Glass: clear where the eye looks through its wall, and as bright as `edge` where it looks along it. It thins out right
+ * at the eye, so a camera goes through it without a cut. The product of
  * two unit vectors can round to over 1, and a power of a negative number is undefined, so the rim stops at zero.
  */
 export function glassMaterial(tint: THREE.Color, clear: number, edge: number): THREE.ShaderMaterial {
@@ -487,7 +469,7 @@ export function glassMaterial(tint: THREE.Color, clear: number, edge: number): T
     vertexShader:
       "varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }",
     fragmentShader:
-      "uniform vec3 tint; uniform vec2 share; varying vec3 vN; varying vec3 vV; void main() { float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 2.0); gl_FragColor = vec4(tint, mix(share.x, share.y, rim));\n#include <colorspace_fragment>\n}",
+      "uniform vec3 tint; uniform vec2 share; varying vec3 vN; varying vec3 vV; void main() { float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 2.0); gl_FragColor = vec4(tint, mix(share.x, share.y, rim) * smoothstep(0.2, 1.6, length(vV)));\n#include <colorspace_fragment>\n}",
   });
 }
 

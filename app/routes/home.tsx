@@ -9,8 +9,13 @@ import { APK_URL, CHAPTERS, DESCRIPTION, RELEASES_URL, REPO_URL, SITE, TITLE, ty
 import { Details, Footer } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
+import { DownloadButton } from "~/story/DownloadButton";
 import { Mark } from "~/story/Mark";
+import type { TitlePlace } from "~/story/opening";
+import { PhoneCode, ReleaseLine } from "~/story/Release";
+import { DOWNLOAD_URL, RELEASE } from "~/story/release-data";
 import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
+import { useOpening } from "~/story/useOpening";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -43,9 +48,11 @@ export function meta() {
             image: `${SITE}/og.jpg`,
             operatingSystem: "Android 8.1+",
             applicationCategory: "UtilitiesApplication",
-            downloadUrl: APK_URL,
+            downloadUrl: DOWNLOAD_URL,
+            softwareVersion: RELEASE?.tag,
             sameAs: REPO_URL,
-            license: "https://www.gnu.org/licenses/agpl-3.0.html",
+            // Of the file above. Without release facts the page names no licence for it.
+            license: RELEASE ? `${REPO_URL}/blob/${RELEASE.tag}/LICENSE` : undefined,
             isAccessibleForFree: true,
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             author: { "@type": "Person", name: "po4yka", url: "https://github.com/po4yka" },
@@ -72,47 +79,78 @@ export function meta() {
 function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean; inScene: boolean }) {
   const Heading = first ? "h1" : "h2";
   return (
-    // On a narrow screen the note runs under the scroll cue in the middle, so its foot keeps clear of the cue.
-    <div className="relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] max-md:pb-[max(7vh,5rem)]">
+    // The first screen has no scroll cue on a narrow screen, and its words need the room.
+    <div
+      className={`relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] ${chapter.facts ? "foot:pb-3" : ""}`}
+    >
       <Heading
         {...(inScene ? {} : { "data-fade": "" })}
         className={
-          inScene ? "sr-only" : "text-[clamp(3.25rem,11vw,10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
+          inScene
+            ? "sr-only"
+            : first
+              ? "first-title"
+              : "text-[clamp(3.25rem,min(11vw,17vh),10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
         }
       >
-        {chapter.caption}
+        {/* The opening moves the words inside the heading, so it does not work against the fade of the heading. */}
+        {first ? <span data-title className="block">{chapter.caption}</span> : chapter.caption}
       </Heading>
       <div data-fade className="mt-auto flex flex-col items-start gap-6">
-        {chapter.note && (
-          <p className="max-w-[34ch] border-l border-current/35 pl-4 font-mono text-[clamp(0.9375rem,1.25vw,1.125rem)] leading-relaxed text-pretty">
+        {chapter.note && chapter.facts && <Opening note={chapter.note} facts={chapter.facts} />}
+        {chapter.note && !chapter.facts && (
+          <p className="night-plate max-w-[34ch] border-l border-current/35 pl-4 font-mono text-[clamp(0.9375rem,1.25vw,1.125rem)] leading-relaxed text-pretty">
             {chapter.note}
           </p>
         )}
         {chapter.id === "get" && (
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
-          <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
-            <a
-              href={APK_URL}
-              className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
-            >
-              Download for Android
-              <span aria-hidden="true" className="transition-transform duration-(--duration-quick) group-hover/cta:translate-y-0.5">
-                ↓
-              </span>
-            </a>
-            <p className="font-mono text-sm leading-relaxed opacity-80">
+          <div data-interactive data-words className="pointer-events-auto flex items-end gap-12">
+          <div className="flex flex-col items-start gap-4 md:gap-6">
+            <DownloadButton href={DOWNLOAD_URL} />
+            <ReleaseLine />
+            <p className="night-plate font-mono text-sm leading-relaxed text-night-light/80 max-[359px]:mr-8 max-[359px]:text-xs [@media(max-height:500px)]:max-w-[36ch]">
               For arm64 phones, almost all since 2017 ·{" "}
-              <a href={RELEASES_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+              <a href={RELEASES_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 other builds
               </a>
               <br />
-              Android 8.1+ · AGPL-3.0 ·{" "}
-              <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+              Android 8.1+ · {RELEASE?.license && `${RELEASE.license} · `}
+              <a href={REPO_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
               </a>
             </p>
           </div>
+          <PhoneCode />
+          </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The words of the first screen: what the app is, what it costs, and the two ways on. Where the frame is wide they
+ * stand under the moon, to the right of the stone (it grows with the height of the frame, so they keep 20vh from the
+ * middle); on a tall one they stand at the foot, over a shade of their own.
+ */
+function Opening({ note, facts }: { note: string; facts: string }) {
+  return (
+    <div data-opening className="relative isolate flex flex-col self-stretch items-start gap-3 short:gap-2 stage:ml-[min(50%+20vh,100%-19.5rem)] stage:gap-4 stage:short:ml-[calc(50%+20vh)] stage:short:gap-2.5 stage:short:pr-6">
+      {/* The hem of the ghost goes into the night here, so the words read over it. */}
+      <div aria-hidden="true" className="absolute inset-x-[calc(var(--gutter)*-1)] -top-10 -bottom-6 -z-10 bg-[linear-gradient(to_top,var(--night)_calc(100%-3rem),transparent)] stage:hidden" />
+      <p className="text-[clamp(1.125rem,5.4vw,1.75rem)] leading-[1.2] font-medium tracking-[-0.02em] text-balance stage:text-[clamp(1.25rem,2.3vw,1.875rem)]">{note}</p>
+      <p className="font-mono text-xs leading-normal text-balance opacity-85">{facts}</p>
+      {/* Hidden once the chapter is gone, as the links of the last chapter are until it comes. */}
+      <div data-interactive className="pointer-events-auto flex flex-col items-start gap-1 stage:mt-1">
+        <DownloadButton />
+        <a
+          href="#wall"
+          data-goto="wall"
+          className="inline-flex min-h-11 items-center font-mono text-sm underline decoration-current/40 underline-offset-4 hover:decoration-current"
+        >
+          See how it works
+        </a>
       </div>
     </div>
   );
@@ -131,9 +169,11 @@ export default function Home() {
   // The pause button stops all that moves by itself. Scrolling still moves the story: that motion is the reader's.
   const [paused, setPaused] = useState(false);
   const loops = useRef<gsap.core.Tween[]>([]);
-  const [sceneReady, setSceneReady] = useState(false);
-  const inScene = webgl && sceneReady;
-  const [markGone, setMarkGone] = useState(false);
+  // Where the first caption stands in the scene, once the scene has drawn it.
+  const [title, setTitle] = useState<TitlePlace | null>(null);
+  // Then the opening hands the page over: only after it is the story on screen the scene's.
+  const [opened, setOpened] = useState(false);
+  const inScene = webgl && opened;
 
   useGSAP(
     () => {
@@ -162,6 +202,8 @@ export default function Home() {
         current = Math.min(CHAPTERS.length - 1, Math.floor(c + 0.12));
         rail.forEach((a, i) => a.setAttribute("aria-current", String(i === current)));
         if (cue) cue.style.opacity = String(1 - smoothstep(0, 0.02, progress));
+        // One download is the main one at a time: the header's stays quiet while the first screen shows its own.
+        if (header) header.dataset.quiet = String(chapterShown(0, c) > 0.5);
       };
       const trigger = ScrollTrigger.create({
         trigger: storyEl.current,
@@ -186,25 +228,47 @@ export default function Home() {
         },
       });
 
+      // The reader's scroll draws the cable of the graveyard's gate, from the story into the plain page.
+      const cable = root.current!.querySelector<SVGPathElement>("[data-cable]");
+      if (cable && !reduced) {
+        // On a narrow screen most of the cable lies left of the frame: that part is there from the start.
+        const box = cable.getBoundingClientRect();
+        gsap.fromTo(
+          cable,
+          { strokeDasharray: 1, strokeDashoffset: 1 - Math.max(0, -box.left) / box.width },
+          { strokeDashoffset: 0, ease: "none", scrollTrigger: { trigger: ".threshold", start: "top bottom", end: "top 45%", scrub: true } },
+        );
+      }
+
       // To a chapter: just past its start, where its words are in and its scene has all its play ahead.
       // While a smooth scroll runs, `goal` is where it ends, so quick key presses add up; the reader's own scroll
       // drops it.
+      // The page under the story is the last stop, one after the last chapter.
+      const DETAILS = CHAPTERS.length;
+      const details = root.current!.querySelector<HTMLElement>("[data-details]")!;
+      const detailsTop = () => Math.round(details.getBoundingClientRect().top + window.scrollY);
       let goal: { chapter: number; top: number } | null = null;
       const dropGoal = () => void (goal = null);
       // The address names the chapter, so it can be shared. Replaced, not pushed: Back must leave the page.
       const name = (i: number) =>
-        history.replaceState(history.state, "", i ? `#${CHAPTERS[i]!.id}` : location.pathname + location.search);
+        history.replaceState(history.state, "", i ? `#${i === DETAILS ? "features" : CHAPTERS[i]!.id}` : location.pathname + location.search);
       const onScrollEnd = () => {
         if (goal && Math.abs(window.scrollY - goal.top) < 2) goal = null;
         // An address that names a chapter follows the reader's own scroll too.
         const named = CHAPTERS.findIndex((chapter) => `#${chapter.id}` === location.hash);
-        if (!goal && named >= 0 && named !== current) name(current);
+        const left = location.hash === "#features" && window.scrollY <= trigger.end;
+        if (!goal && (left || (named >= 0 && named !== current))) name(current);
       };
       const go = (i: number) => {
-        const top = trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length;
+        const top = i === DETAILS ? detailsTop() : trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length;
         goal = { chapter: i, top };
         window.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
         name(i);
+      };
+      const links = gsap.utils.toArray<HTMLElement>("[data-goto]");
+      const onLink = (e: MouseEvent) => {
+        e.preventDefault();
+        go(CHAPTERS.findIndex((chapter) => chapter.id === (e.currentTarget as HTMLElement).dataset.goto));
       };
       const onRail = (e: MouseEvent) => {
         e.preventDefault();
@@ -214,28 +278,39 @@ export default function Home() {
       const onKey = (e: KeyboardEvent) => {
         if (e.defaultPrevented) return;
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return dropGoal();
-        // Under the story the page is plain, and the keys scroll it as usual.
-        if (window.scrollY > trigger.end) return;
+        // Not every browser tells the end of a scroll, so a goal that is reached goes here too.
+        if (goal && Math.abs(window.scrollY - goal.top) < 2) goal = null;
+        const top = detailsTop();
+        // Past the top of the plain page the keys scroll it as usual.
+        if (window.scrollY > top + 2) return;
         const step = e.key === "ArrowDown" || e.key === "PageDown" ? 1 : e.key === "ArrowUp" || e.key === "PageUp" ? -1 : 0;
-        const to = (goal?.chapter ?? current) + step;
+        // Between the last chapter and the plain page, a step goes to the one that lies that way.
+        const under = window.scrollY > (step < 0 ? trigger.end + 2 : top - 2);
+        const to = (goal?.chapter ?? (under ? DETAILS : current)) + step;
         if (!step) return dropGoal();
         // A key held down goes one chapter at a time, not through all of them at once.
         if (e.repeat && goal) return e.preventDefault();
-        if (to < 0 || to >= CHAPTERS.length) return;
+        // From the top of the plain page down, the keys are the browser's own again.
+        if (to > DETAILS && goal) return e.preventDefault();
+        if (to < 0 || to > DETAILS) return;
         e.preventDefault();
         go(to);
       };
       rail.forEach((a) => a.addEventListener("click", onRail));
+      links.forEach((a) => a.addEventListener("click", onLink));
       window.addEventListener("keydown", onKey);
       window.addEventListener("scrollend", onScrollEnd);
       window.addEventListener("wheel", dropGoal, { passive: true });
       window.addEventListener("pointerdown", dropGoal);
+      window.addEventListener("resize", dropGoal);
       return () => {
         rail.forEach((a) => a.removeEventListener("click", onRail));
+        links.forEach((a) => a.removeEventListener("click", onLink));
         window.removeEventListener("keydown", onKey);
         window.removeEventListener("scrollend", onScrollEnd);
         window.removeEventListener("wheel", dropGoal);
         window.removeEventListener("pointerdown", dropGoal);
+        window.removeEventListener("resize", dropGoal);
       };
     },
     { scope: root, dependencies: [reduced, inScene], revertOnUpdate: true },
@@ -254,7 +329,7 @@ export default function Home() {
         loops.current.push(gsap.to(el, { ...loop, y: -5, duration: 1.7, delay: gsap.utils.random(0, 3) }));
       });
       select("[data-sweep]").forEach((el) => {
-        loops.current.push(gsap.fromTo(el, { rotation: -8, svgOrigin: "214 62" }, { ...loop, rotation: 10, svgOrigin: "214 62", duration: 2.4 }));
+        loops.current.push(gsap.fromTo(el, { rotation: -8, svgOrigin: "214 82" }, { ...loop, rotation: 10, svgOrigin: "214 82", duration: 2.4 }));
       });
     },
     { scope: root, dependencies: [reduced, webgl], revertOnUpdate: true },
@@ -264,33 +339,7 @@ export default function Home() {
     loops.current.forEach((tween) => tween.paused(paused));
   }, [paused, reduced, webgl]);
 
-  // The mark draws itself on while the scene loads.
-  useGSAP(
-    () => {
-      if (reduced) return;
-      gsap
-        .timeline()
-        .to("[data-mark] path", { strokeDashoffset: 0, duration: 1, ease: "power2.inOut", stagger: 0.12 })
-        .to("[data-mark] path", { fillOpacity: 1, strokeOpacity: 0, duration: 0.5, ease: "power1.out" }, "-=0.35");
-    },
-    { scope: root, dependencies: [reduced, webgl], revertOnUpdate: true },
-  );
-
-  // Once the scene has a frame, the mark gives way to the tombstone it stands for.
-  useGSAP(
-    () => {
-      if (!inScene) return;
-      // It grows a little as it goes, toward the size of the stone behind it.
-      gsap.to("[data-mark]", {
-        opacity: 0,
-        scale: reduced ? 1 : 1.2,
-        duration: reduced ? 0 : 0.45,
-        ease: "power1.out",
-        onComplete: () => setMarkGone(true),
-      });
-    },
-    { scope: root, dependencies: [inScene], revertOnUpdate: true },
-  );
+  useOpening({ root, hydrated, webgl, reduced, paused, title, opened, onOpen: setOpened });
 
   return (
     <div ref={root} className="relative bg-night text-night-light">
@@ -302,7 +351,8 @@ export default function Home() {
       </a>
       <header
         data-header
-        className="fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between gap-2 px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
+        data-quiet="true"
+        className="group/header fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between gap-2 px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
       >
         <a href="/" className="flex items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-5" />
@@ -316,10 +366,10 @@ export default function Home() {
             Questions
           </a>
         </nav>
-        {/* The one signal-coloured thing on the first screen, where the scene itself has no live path yet. */}
+        {/* Quiet on the first screen, which has the large download, and in the signal colour after it. */}
         <a
           href={APK_URL}
-          className="flex min-h-10 items-center bg-signal-night px-4 font-medium text-night transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96]"
+          className="flex min-h-10 items-center bg-signal-night px-4 font-medium text-night transition-[background-color,color,box-shadow,filter,scale] group-data-[quiet=true]/header:bg-night/80 group-data-[quiet=true]/header:text-night-light group-data-[quiet=true]/header:inset-ring group-data-[quiet=true]/header:inset-ring-current/45 duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96]"
         >
           Download
         </a>
@@ -361,12 +411,13 @@ export default function Home() {
       )}
       </div>
 
-      {/* Shown on the first screen only, and only where the page can take it away again. */}
+      {/* Shown on the first screen only, and only where the page can take it away again. On a tall screen the words
+          and "See how it works" stand in its place. */}
       {hydrated && (
         <div
           data-cue
           aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex flex-col items-center gap-1 font-mono text-xs tracking-[0.14em] uppercase"
+          className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex flex-col items-center gap-1 font-mono text-xs tracking-[0.14em] uppercase foot:hidden"
         >
           Scroll
           <span data-cue-arrow>↓</span>
@@ -378,14 +429,17 @@ export default function Home() {
       {/* Scene layer: stays on screen for the whole story. Without WebGL it is empty, and the frames draw the story. */}
       <div className="sticky top-0 h-dvh overflow-hidden" aria-hidden="true">
         {webgl && (
-          <SceneBoundary onFail={failScene}>
-            <Suspense fallback={null}>
-              <StoryScene animate={!reduced && !paused} still={reduced} onReady={() => setSceneReady(true)} onLost={failScene} />
-            </Suspense>
-          </SceneBoundary>
+          <div data-scene className={inScene ? "absolute inset-0" : "absolute inset-0 opacity-0"}>
+            <SceneBoundary onFail={failScene}>
+              <Suspense fallback={null}>
+                <StoryScene animate={!reduced && !paused} still={reduced} onReady={setTitle} onLost={failScene} />
+              </Suspense>
+            </SceneBoundary>
+          </div>
         )}
-        {/* The foot of the frame goes back into the night, so the notes read over the grass. */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[32vh] bg-linear-to-t from-night/80 to-transparent" />
+        {/* The foot of the frame goes back into the night, so the notes read over the grass, and the scene has no
+            edge where the plain page takes over from it. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[32vh] bg-linear-to-t from-night via-night/60 via-35% to-transparent" />
       </div>
 
       {/* The sections give the story its scroll length. In the browser their words sit in one fixed frame and
@@ -394,10 +448,11 @@ export default function Home() {
         {CHAPTERS.map((chapter, i) => (
           <section key={chapter.id} id={chapter.id} data-chapter className="h-[170vh]">
             <div data-frame className={hydrated ? "pointer-events-none fixed inset-0" : "sticky top-0 h-dvh"}>
-              {/* Behind the words: the mark on the first chapter, until the scene has drawn a frame and it fades
-                  into it; without WebGL the mark stays, and each later chapter has its line drawing. */}
+              {/* Behind the words: the mark on the first chapter, until its lines stand on the stone of the scene; without WebGL the mark stays, and each later chapter has its line drawing. */}
               <div data-fade className="absolute inset-0">
-                {i === 0 ? !(markGone && webgl) && <Mark /> : !webgl && <Drawing id={chapter.id} />}
+                {/* A new element for each kind of mark: one that moved from its own place to the place of the stone would count
+                    as a layout shift, and one that goes back would still have the lines of the stone. */}
+                {i === 0 ? !inScene && <Mark key={`${webgl} ${reduced}`} /> : !webgl && <Drawing id={chapter.id} />}
               </div>
               <Caption chapter={chapter} first={i === 0} inScene={inScene} />
             </div>

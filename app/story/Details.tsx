@@ -1,7 +1,12 @@
-import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
-import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
+import { CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
+import { Threshold } from "./Drawings";
+import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS, TRUST } from "./content";
+import { DownloadButton } from "./DownloadButton";
+import { PhoneCode, TrustPlate } from "./Release";
+import { DOWNLOAD_URL, RELEASE } from "./release-data";
 
-const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
+// The scroll margin and the padding keep a heading that a link jumps to clear of the fixed header, which is 80 px high.
+const SECTION = "scroll-mt-6 mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
 const SUBTITLE = "text-xl leading-tight font-semibold tracking-[-0.02em]";
 // A tall box round one line of text, so a finger finds it.
@@ -11,7 +16,8 @@ const BODY = "mt-3 max-w-[46ch] font-mono text-[0.9375rem] leading-relaxed text-
 /** The plain page under the story: what the app does, how, the common questions, and the download once more. */
 export function Details() {
   return (
-    <div data-details className="relative bg-night text-night-light">
+    <div data-details className="relative bg-night text-night-light [&>section:first-of-type]:border-t-0">
+      <Threshold />
       <section id="features" aria-labelledby="features-title" className={SECTION}>
         <h2 id="features-title" className={TITLE}>
           What it does
@@ -77,16 +83,16 @@ export function Details() {
         <h2 id="get-title" className={TITLE}>
           Get RIPDPI
         </h2>
-        <a
-          href={APK_URL}
-          className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
-        >
-          Download for Android
-          <span aria-hidden="true" className="transition-transform duration-(--duration-quick) group-hover/cta:translate-y-0.5">
-            ↓
-          </span>
-        </a>
-        <p className="flex flex-wrap gap-x-8 font-mono text-sm">
+        <div className="flex w-full flex-wrap items-start gap-x-16 gap-y-8">
+        <div className="flex max-w-full flex-col items-start gap-8 max-sm:w-full">
+        <DownloadButton href={DOWNLOAD_URL} />
+        <TrustPlate />
+        </div>
+        <PhoneCode />
+        </div>
+        {/* These follow the newest release, which can be newer than the file above. */}
+        <p className="flex flex-wrap items-center gap-x-8 font-mono text-sm">
+          <span className="opacity-70">Newest release:</span>
           <a href={UNIVERSAL_APK_URL} className={LINK}>
             Universal build
           </a>
@@ -106,6 +112,14 @@ export function Details() {
             </li>
           ))}
         </ol>
+        <ul className="mt-4 grid gap-8 md:grid-cols-3">
+          {TRUST.map((t) => (
+            <li key={t.title} className="border-l border-current/35 pl-4">
+              <h3 className="font-mono text-sm font-medium tracking-[0.08em] uppercase">{t.title}</h3>
+              <p className={BODY}>{t.text}</p>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );
@@ -114,7 +128,7 @@ export function Details() {
 export function Footer() {
   return (
       <footer className="relative mx-auto flex w-full max-w-(--content-max) flex-wrap items-center gap-x-8 border-t border-current/15 px-(--gutter) py-8 font-mono text-sm">
-        <span className="opacity-70">RIPDPI · Android 8.1+ · AGPL-3.0</span>
+        <span className="opacity-70">{["RIPDPI", "Android 8.1+", RELEASE?.license && `${RELEASE.tag} under ${RELEASE.license}`].filter(Boolean).join(" · ")}</span>
         <a href={REPO_URL} className={LINK}>
           Source code
         </a>

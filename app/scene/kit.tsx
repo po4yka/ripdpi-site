@@ -94,6 +94,9 @@ export function makeMaterials(palette: Palette): Materials {
   };
 }
 
+/** How much of the moonlight is on, for the rims: a uniform that every rim shares. The director sets it. */
+export const moonlight = { value: 1 };
+
 /**
  * The moon stands behind the props, so its light wraps their edges. A dark thing against the dark sky shows by this
  * edge: the strength is the share of the moon's tone at the very edge.
@@ -102,11 +105,12 @@ export function moonRim(material: THREE.MeshStandardMaterial, palette: Palette, 
   const rim = { value: palette.nightLight.clone().multiplyScalar(strength) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = rim;
+    shader.uniforms.uMoonlight = moonlight;
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 uRim;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRim; uniform float uMoonlight;")
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRim * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0);",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRim * uMoonlight * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0);",
       );
   };
   material.customProgramCacheKey = () => "moon-rim";
@@ -227,8 +231,9 @@ export function toPointer(state: RootState, world: THREE.Vector3, out: THREE.Vec
 }
 
 /**
- * The light of the story, set by the director for every frame: none at the grave, the danger red from the wall to
- * the break, the signal from the tap on. `tint` colours the fill light and the mist; `horizon` the sky's foot and
- * the fog.
+ * The light of the story, set for every frame by `moveFront` (front.ts): none at the grave, the danger red from the
+ * wall to the tap, the signal from the tap on. `tint` colours the fill light; `horizon` the fog. The large things of
+ * the landscape follow the front itself, place by place. `finale` is how far the camera has risen
+ * and turned back along the route at the end; the director sets it.
  */
-export const arc = { danger: 0, signal: 0, tint: new THREE.Color(), horizon: new THREE.Color() };
+export const arc = { danger: 0, signal: 0, finale: 0, tint: new THREE.Color(), horizon: new THREE.Color() };

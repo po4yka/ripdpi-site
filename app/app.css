@@ -36,6 +36,12 @@
   --ease-decelerate: var(--ease-decelerate);
 }
 
+/* The first screen has two layouts: `stage` where there is room beside the stone, `foot` everywhere else. */
+@custom-variant stage (@media (orientation: landscape) and (min-width: 640px));
+@custom-variant foot (@media not ((orientation: landscape) and (min-width: 640px)));
+/* A phone on its side, or a small one upright. */
+@custom-variant short (@media (max-height: 600px));
+
 @layer base {
   html {
     background: var(--night);
@@ -58,6 +64,24 @@
   }
 }
 
+/* The first title stands where the scene puts its 3D caption (Captions.tsx, shots.ts), so the hand-over hardly moves it. */
+.first-title {
+  /* From the 16vh that the frame keeps free. On a short screen the 3D caption stands under the header. */
+  margin-top: calc(max(14.1vh, 7.2rem) - 16vh);
+  margin-left: 6.7%;
+  font-size: min(15.7vh, 11vw);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+}
+@media (orientation: portrait) {
+  .first-title {
+    margin-top: calc(27.5vh - 16vh);
+    margin-left: 5.1%;
+    font-size: min(15.7vh, 11.7vw);
+  }
+}
+
 /* Until the scene has a frame, and without WebGL, the scene layer shows the app mark: the ghost in the tombstone.
    Its lines wait undrawn for the page to draw them on. */
 .story-mark {
@@ -76,11 +100,21 @@
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
 }
-@media (prefers-reduced-motion: reduce) {
-  .story-mark path {
-    fill-opacity: 1;
-    stroke: none;
-  }
+/* Where a scene is on its way, the mark waits on the place of the stone: it fills the frame, in the frame's pixels. */
+.story-mark[data-placed] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  translate: none;
+  /* The foot of the stone is dim, so the note reads over its lines. */
+  mask-image: linear-gradient(to top, rgb(0 0 0 / 0.2) 14vh, black 32vh);
+}
+
+/* A pool of night behind small words, with soft sides: the bright cable of the scene and the lines of the drawings
+   go out before they reach the letters. */
+.night-plate {
+  background: color-mix(in oklab, var(--night) 90%, transparent);
+  box-shadow: 0 0 0.75rem 0.5rem color-mix(in oklab, var(--night) 90%, transparent);
 }
 
 /* The line drawings of the story, where there is no 3D scene: thin night-light lines, shapes filled with the night. */
@@ -91,6 +125,26 @@
   left: 57%;
   width: min(84vw, 96vh);
   translate: -50% -50%;
+}
+/* A short, wide screen: right of the note, not over it. */
+@media (max-height: 500px) and (min-aspect-ratio: 3/2) {
+  .story-drawing {
+    left: 68%;
+  }
+}
+/* The smallest phones: over the download button and its small print. */
+@media (max-width: 359px) {
+  .story-drawing {
+    top: 50%;
+  }
+}
+/* The way out of the story: the drawing at the head of the plain page. Its middle shows on every width. */
+.threshold {
+  display: block;
+  width: 100%;
+  height: 230px;
+}
+:is(.story-drawing, .threshold) {
   fill: var(--night);
   stroke: currentColor;
   stroke-width: 2;
@@ -98,40 +152,40 @@
   stroke-linejoin: round;
   opacity: 0.9;
 }
-.story-drawing .ink {
+:is(.story-drawing, .threshold) .ink {
   fill: currentColor;
   stroke: none;
 }
-.story-drawing text {
+:is(.story-drawing, .threshold) text {
   fill: currentColor;
   stroke: none;
   font-family: var(--font-mono);
   font-size: 13px;
   letter-spacing: 0.12em;
 }
-.story-drawing .signal {
+:is(.story-drawing, .threshold) .signal {
   stroke: var(--signal-night);
 }
-.story-drawing .danger {
+:is(.story-drawing, .threshold) .danger {
   stroke: var(--danger-night);
 }
-.story-drawing .signal.lit {
+:is(.story-drawing, .threshold) .signal.lit {
   fill: var(--signal-night);
 }
-.story-drawing .danger.lit {
+:is(.story-drawing, .threshold) .danger.lit {
   fill: var(--danger-night);
 }
-.story-drawing .beam {
+:is(.story-drawing, .threshold) .beam {
   fill: var(--danger-night);
   fill-opacity: 0.14;
   stroke-opacity: 0.5;
 }
-.story-drawing .tunnel {
+:is(.story-drawing, .threshold) .tunnel {
   fill: none;
   stroke-width: 16;
   stroke-opacity: 0.22;
 }
-.story-drawing .glow {
+:is(.story-drawing, .threshold) .glow {
   fill: var(--signal-night);
   fill-opacity: 0.14;
   stroke: none;

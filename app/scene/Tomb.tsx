@@ -4,21 +4,19 @@ import * as THREE from "three";
 
 import { noiseTexture, smoothstep, usePalette, type Palette } from "./kit";
 import { CAP_HEIGHT, LETTERS } from "./letters";
+import { BASE, PANEL, TOMB_BEVEL, TOMB_D, TOMB_FRONT, TOMB_H, TOMB_W } from "./outline";
 import { block, crackGeometry, growCrack } from "./shapes";
 
 /** Weathered granite, shared by every stone: the noise takes a million sines to draw, so it is drawn once. */
 let granite: THREE.CanvasTexture | undefined;
+export function graniteGrain(): THREE.CanvasTexture {
+  if (!granite) (granite = noiseTexture(256, 8, 5, 0.3)).repeat.set(0.6, 0.6);
+  return granite;
+}
 
-export const TOMB_W = 5;
-export const TOMB_H = 6.3;
-const TOMB_D = 1.1;
-const TOMB_BEVEL = 0.08;
-/** The front of the stone: the face of the panel that carries the carving. */
-export const TOMB_FRONT = TOMB_D / 2 + TOMB_BEVEL;
+export { TOMB_FRONT, TOMB_H, TOMB_W };
 export const FONT = "/fonts/geist_sans_bold.ttf";
 
-/** The panel stands out from the stone by this, and the carving goes almost through it. */
-const PANEL = 0.13;
 /** The plain border of the stone around the panel. */
 const BORDER = 0.24;
 
@@ -121,7 +119,7 @@ function tombShapes(palette: Palette) {
 
   const lip = palette.stone.clone().lerp(palette.paper, 0.35);
   const cracks = [CRACK, BRANCH_A, BRANCH_B].map((list, i) => crackGeometry(crackPoints(list), i ? 0.07 : 0.13, palette.night, lip));
-  const base = block(TOMB_W * 1.18, 0.75, TOMB_D * 1.5, 0, 0.125, 0, 0.06);
+  const base = block(BASE.w, BASE.h, BASE.d, 0, BASE.y, 0, 0.06);
   // The grain of the base runs at the scale of the stone's own.
   const uv = base.getAttribute("uv");
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * TOMB_W, uv.getY(i));
@@ -132,8 +130,7 @@ function tombShapes(palette: Palette) {
 export function Tomb({ state, x = 0, z = 0 }: { state: { current: TombState }; x?: number; z?: number }) {
   const palette = usePalette();
   const shapes = useMemo(() => tombShapes(palette), [palette]);
-  const grain = (granite ??= noiseTexture(256, 8, 5, 0.3));
-  granite.repeat.set(0.6, 0.6);
+  const grain = graniteGrain();
   // Weathered granite: grain in the colour and in the surface.
   const [rock, cut] = useMemo(
     () => [0, 1].map(() => new THREE.MeshStandardMaterial({ color: palette.stone, map: grain, bumpMap: grain, bumpScale: 4, roughness: 0.92 })) as [
