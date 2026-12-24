@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { CHAPTERS } from "~/story/chapters";
 import { opening } from "~/story/opening";
 import { Board } from "./Board";
+import { BoreInside, makeBore } from "./Bore";
 import { Crow, type CrowState } from "./Crow";
 import { burst, crossed } from "./Effects";
 import { Ghost, Shadow, useGhostState } from "./Ghost";
@@ -27,6 +28,7 @@ import {
   type LampLight,
 } from "./Props";
 import { GHOST_AT } from "./outline";
+import { HOLES, ride, TUBE_R, TUNNEL, TUNNEL_LENGTH, WALL } from "./ride";
 import { Tree } from "./Scenery";
 import { cord, merged } from "./shapes";
 import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
@@ -578,7 +580,7 @@ export function TroubleStation() {
 /**
  * Connect (ConnectScene.kt). The ghost presses the one button of the device. The button lights, a key shows, and
  * a tunnel grows from the device through the wall to the open internet; small ghosts ride it and turn to outlines
- * in the wall.
+ * in the wall. At the end of the chapter the camera rides it too (see ride.ts).
  */
 export function ConnectStation() {
   const palette = usePalette();
@@ -586,24 +588,14 @@ export function ConnectStation() {
   const chapter = useChapter();
   const time = useSceneTime();
   const x0 = station("connect");
-  const wallX = x0 + 1.6;
+  const wallX = WALL.x;
   const button = useRef<THREE.MeshBasicMaterial>(null!);
   const lights = useRef<(THREE.PointLight | null)[]>([]);
   const tube = useRef<THREE.Mesh>(null!);
-  const curve = useMemo(
-    () =>
-      new THREE.CatmullRomCurve3([
-        // It leaves the port on the device straight up, then bends toward the wall.
-        new THREE.Vector3(x0 - 5, 3.45, 0),
-        new THREE.Vector3(x0 - 4.8, 4.35, 0),
-        new THREE.Vector3(x0 - 2, 5.2, 0),
-        new THREE.Vector3(wallX, 4.6, 0),
-        new THREE.Vector3(x0 + 5, 4.2, 0),
-        new THREE.Vector3(x0 + 7.4, 2.6, 0),
-      ]),
-    [x0, wallX],
-  );
-  const geometry = useMemo(() => new THREE.TubeGeometry(curve, 160, TUBE_R, 28, false), [curve]);
+  const curve = TUNNEL;
+  const bore = useMemo(() => makeBore(), []);
+  const geometry = useMemo(() => new THREE.TubeGeometry(curve, 160, TUBE_R, 40, false), [curve]);
+  const carts = useRef<(THREE.Group | null)[]>([]);
   const glass = useMemo(() => glassMaterial(palette.signalGlow, 0.1, 0.7), [palette]);
   useEffect(() => () => glass.dispose(), [glass]);
   const riders = [0, 1, 2, 3].map(() => useGhostState({ position: [0, 0, 0], scale: RIDER, still: true })); // eslint-disable-line react-hooks/rules-of-hooks -- fixed count
@@ -614,15 +606,7 @@ export function ConnectStation() {
   const tip = useRef<THREE.Mesh>(null!);
   const holes = useRef<(THREE.Mesh | null)[]>([]);
   // Where the tunnel goes into the wall and comes out of it: a ring opens on each face as the tunnel gets there.
-  const holeAt = useMemo(
-    () =>
-      [wallX - 1.1, wallX + 1.1].map((face) => {
-        let u = 0;
-        while (u < 1 && curve.getPointAt(u).x < face) u += 0.005;
-        return { u, at: curve.getPointAt(u) };
-      }),
-    [curve, wallX],
-  );
+  const holeAt = HOLES;
   const tapped = useRef(-Infinity);
   // Under reduced motion the scene's time stands still, so a tap would leave its spark hanging.
   const animate = useThree((s) => s.frameloop === "always");
@@ -638,7 +622,7 @@ export function ConnectStation() {
     if (spark.current.visible) curve.getPointAt(sent, spark.current.position);
     geometry.setDrawRange(0, Math.floor((geometry.index?.count ?? 0) * grown));
     tube.current.visible = grown > 0.01;
-    lights.current.forEach((l, i) => l && (l.intensity = (i === 0 ? pressed : smoothstep(i * 0.3, i * 0.3 + 0.3, grown)) * 22));
+    lights.current.forEach((l, i) => l && (l.intensity = (i === 0 ? pressed : smoothstep(i * 0.3, i * 0.3 + 0.3, grown)) * (22 - 12 * ride.on)));
     // The ghost leans in to the device, touches the button with narrowed eyes, and comes back.
     const press = Math.sin(pressed * Math.PI);
     const g = presser.current;
@@ -653,13 +637,20 @@ export function ConnectStation() {
     curve.getPointAt(grown, tip.current.position);
     holes.current.forEach((h, i) => h && h.scale.setScalar(smoothstep(holeAt[i]!.u, holeAt[i]!.u + 0.04, grown)));
     riders.forEach((r, i) => {
-      const u = (time.current * 0.1 + i / 4) % 1;
+      // While the camera rides, the ghosts fly ahead of it and look back. They change places while they are clear.
+      const lead = ride.on > 0.5;
+      const u = lead ? Math.min(1, ride.u + (1.9 + i * 1.15) / TUNNEL_LENGTH) : (time.current * 0.1 + i / 4) % 1;
       const s = r.current;
       // A rider comes out of the device and goes into the globe by a fade, and rides only the tunnel that is there.
-      s.fade = smoothstep(0, 0.1, u) * (1 - smoothstep(0.9, 1, u)) * smoothstep(u, u + 0.06, grown);
+      s.fade = smoothstep(0, 0.1, u) * (1 - smoothstep(0.9, 1, u)) * (lead ? 1 : smoothstep(u, u + 0.06, grown)) * Math.abs(ride.on * 2 - 1);
       const pt = curve.getPointAt(u, SPOT);
-      s.position.set(pt.x, pt.y - RIDER_MIDDLE * RIDER, pt.z);
-      s.lag = 0.8;
+      const cart = carts.current[i]!;
+      s.scale = lead ? LEADER : RIDER;
+      // One left, one right: the way ahead stays open between them.
+      const aside = lead ? (i % 2 ? 0.2 : -0.2) : 0;
+      cart.position.set(pt.x, pt.y - RIDER_MIDDLE * s.scale + (lead ? Math.sin(time.current * 1.7 + i * 2) * 0.04 - 0.06 : 0), aside);
+      cart.rotation.y = lead ? -Math.PI / 2 + aside * 1.6 : 0;
+      s.lag = lead ? 0 : 0.8;
       s.phase = smoothstep(wallX - 1.6, wallX - 1, pt.x) * (1 - smoothstep(wallX + 1, wallX + 1.6, pt.x));
     });
   });
@@ -705,7 +696,8 @@ export function ConnectStation() {
           <torusGeometry args={[TUBE_R + 0.04, 0.06, 10, 40]} />
         </mesh>
       </group>
-      <BrickTower x={wallX} h={6.25} />
+      <BoreInside tube={geometry} bore={bore} />
+      <BrickTower x={wallX} h={WALL.h} bore={bore} />
       {[0, 0.35, 0.7].map((u, i) => {
         const pt = curve.getPointAt(u);
         return (
@@ -721,7 +713,9 @@ export function ConnectStation() {
         );
       })}
       {riders.map((r, i) => (
-        <Ghost key={i} state={r} id={20 + i} small />
+        <group key={i} ref={(g) => void (carts.current[i] = g)}>
+          <Ghost state={r} id={20 + i} small />
+        </group>
       ))}
       <Ghost state={presser} id={5} />
       <Globe x={x0 + 7.4} />
@@ -729,9 +723,9 @@ export function ConnectStation() {
   );
 }
 
-/** The radius of the tunnel, the size of the ghosts that ride in it, and the middle of a ghost over its hem. */
-const TUBE_R = 0.5;
+/** The size of the ghosts that ride in the tunnel, the same with the camera among them, and the middle of a ghost over its hem. */
 const RIDER = 0.24;
+const LEADER = 0.13;
 const RIDER_MIDDLE = 1.4;
 /** How far left of the station the ghost that taps waits: at full reach it stands beside the button, not over it. */
 const PRESSER_X = 7.45;

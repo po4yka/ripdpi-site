@@ -9,7 +9,7 @@ import { chapterShown } from "~/story/progress";
 import { DEPTH, FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "./captionLayout";
 import { smoothstep, useChapter, usePalette } from "./kit";
 import { MOON_EDGE } from "./Scenery";
-import { dolly, shotAt } from "./shots";
+import { dolly, FOV, shotAt } from "./shots";
 import { FONT } from "./Tomb";
 
 /** What the page needs from the first caption: its mesh, and its layout in the plane of the text. */
@@ -25,7 +25,6 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
   const color = useMemo(() => palette.nightLight.clone().multiplyScalar(1.25), [palette]);
   const chapter = useChapter();
   const size = useThree((s) => s.size);
-  const fov = useThree((s) => (s.camera as THREE.PerspectiveCamera).fov);
   const texts = useRef<({ fillOpacity: number; position: THREE.Vector3; visible: boolean } | null)[]>([]);
   const aspect = size.width / size.height;
   const layout = useMemo(() => {
@@ -34,9 +33,9 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
     // On a portrait screen the moon stands over the captions, not beside them.
     const moon = aspect > 1 ? MOON_EDGE : undefined;
     return CHAPTERS.map((ch, i) =>
-      layoutCaption(ch.caption, shotAt(i, aspect), { ...size, fov, left, moon }, i ? PUSHES : FIRST_PUSHES),
+      layoutCaption(ch.caption, shotAt(i, aspect), { ...size, fov: FOV, left, moon }, i ? PUSHES : FIRST_PUSHES),
     );
-  }, [size, aspect, fov]);
+  }, [size, aspect]);
 
   useFrame(() => {
     const c = chapter.current;

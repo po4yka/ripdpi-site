@@ -29,6 +29,9 @@ export interface Shot {
   travel?: number;
 }
 
+/** The vertical field of view of every shot. The ride through the tunnel widens it for a moment. */
+export const FOV = 42;
+
 const SHOTS: Record<string, Shot> = {
   rip: { x: 1.6, y: 1.5, z: 12.5, lookX: 1.4, lookY: 4.3 },
   wall: { x: -0.5, y: 1.8, z: 15, lookX: 0.5, lookY: 4.4 },
@@ -87,9 +90,6 @@ const TALL: Record<string, Partial<Shot>> = {
   // Low, so the ghost stands over the download button and not behind it.
   get: { x: 1.2, lookX: 1.2, y: 1.2, lookY: 4.2 },
 };
-
-/** The camera's vertical angle of view, in degrees. */
-export const FOV = 42;
 
 /** The shot of chapter `i` on a screen of this aspect, in world coordinates. */
 export function shotAt(i: number, aspect: number): Shot {

@@ -7,6 +7,7 @@ import { opening } from "~/story/opening";
 import { followFront, reached, SKY_FRONT } from "./front";
 import { hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
 import { Shadow } from "./Ghost";
+import { ride } from "./ride";
 import { normalMap } from "./shapes";
 
 const FROM = -30;
@@ -519,7 +520,7 @@ export function Dust() {
         depthWrite: false,
         uniforms: { color: { value: palette.nightLight }, time: { value: 0 }, dpr: { value: 1 } },
         vertexShader:
-          "attribute float seed; uniform float time; uniform float dpr; varying float vLight; void main() { vec3 p = position + vec3(sin(time * 0.13 + seed * 50.0) * 0.6, sin(time * 0.1 + seed * 80.0) * 0.3, cos(time * 0.11 + seed * 30.0) * 0.5); vec4 mv = modelViewMatrix * vec4(p, 1.0); vLight = 0.32 * (0.6 + 0.4 * sin(time * 0.5 + seed * 60.0)) * smoothstep(55.0, 25.0, -mv.z); gl_PointSize = max(1.0, 34.0 / -mv.z) * dpr; gl_Position = projectionMatrix * mv; }",
+          "attribute float seed; uniform float time; uniform float dpr; varying float vLight; void main() { vec3 p = position + vec3(sin(time * 0.13 + seed * 50.0) * 0.6, sin(time * 0.1 + seed * 80.0) * 0.3, cos(time * 0.11 + seed * 30.0) * 0.5); vec4 mv = modelViewMatrix * vec4(p, 1.0); vLight = 0.32 * (0.6 + 0.4 * sin(time * 0.5 + seed * 60.0)) * smoothstep(55.0, 25.0, -mv.z) * smoothstep(1.0, 4.0, -mv.z); gl_PointSize = max(1.0, 34.0 / -mv.z) * dpr; gl_Position = projectionMatrix * mv; }",
         fragmentShader:
           "uniform vec3 color; varying float vLight; void main() { float edge = 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(color, vLight * edge);\n#include <colorspace_fragment>\n}",
       }),
@@ -585,6 +586,8 @@ export function Mist() {
       if (!m?.map) return;
       // The tint of each side comes from the front; the opening brings the light up.
       m.color.setScalar(opening.light);
+      // The bands are flat and face the side-on camera: from the ride they are beams on the ground.
+      m.opacity = layers[i]!.o * (1 - ride.on);
       m.map.offset.x = time.current * layers[i]!.speed;
     });
   });
