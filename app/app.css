@@ -81,6 +81,12 @@
     font-size: min(15.7vh, 11.7vw);
   }
 }
+/* On a low screen the words of the first screen stand beside the title, so it must not push them down. */
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 600px) {
+  .first-title {
+    margin-bottom: -0.92em;
+  }
+}
 
 /* Until the scene has a frame, and without WebGL, the scene layer shows the app mark: the ghost in the tombstone.
    Its lines wait undrawn for the page to draw them on. */

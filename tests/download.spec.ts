@@ -75,14 +75,16 @@ test("the plate describes the file that its own button downloads", async ({ page
   await open(page);
   // By text, not by role: the button of the story is hidden until its chapter.
   const buttons = page.locator("a", { hasText: "Download for Android" });
-  await expect(buttons).toHaveCount(2);
+  await expect(buttons).toHaveCount(3);
+  // The first screen names no release, so its button gives the newest one.
+  await expect(buttons.first()).toHaveAttribute("href", LATEST);
   if (!release) {
     for (const button of await buttons.all()) await expect(button).toHaveAttribute("href", LATEST);
     await expect(page.locator("[data-hash]")).toHaveCount(0);
     return;
   }
   expect(release.apkUrl).toContain(`/releases/download/${release.tag}/`);
-  for (const button of await buttons.all()) await expect(button).toHaveAttribute("href", release.apkUrl);
+  for (const button of (await buttons.all()).slice(1)) await expect(button).toHaveAttribute("href", release.apkUrl);
   const plate = details(page).locator("[data-trust-plate]");
   await expect(plate).toContainText(release.tag);
   await expect(plate).toContainText(`${release.sha256.slice(0, 8)}…${release.sha256.slice(-8)}`);
