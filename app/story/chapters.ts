@@ -4,6 +4,8 @@ export interface Chapter {
   caption: string;
   /** One short line under the caption, or nothing. */
   note?: string;
+  /** The first screen only: what the app is, in one quiet line. With it the note stands larger, over the download. */
+  facts?: string;
   /** Where the camera stands in the diorama for this chapter (world x). */
   station: number;
 }
@@ -11,7 +13,13 @@ export interface Chapter {
 // The story follows the app's onboarding scenes (RIPDPI app/.../ui/screens/onboarding/scenes), laid out left to
 // right as one landscape. Order matters: the scene reads chapters by index (see app/story/progress.ts).
 export const CHAPTERS: readonly Chapter[] = [
-  { id: "rip", caption: "R.I.P. DPI", note: "Find why a site fails on your network. Fix it on the phone.", station: 0 },
+  {
+    id: "rip",
+    caption: "R.I.P. DPI",
+    note: "Sites blocked or broken on your network? RIPDPI finds why, and helps fix it on your phone.",
+    facts: "Free Android app. Open\u00a0source. No\u00a0root\u00a0needed.",
+    station: 0,
+  },
   {
     id: "wall",
     caption: "Every packet, scanned.",
@@ -37,4 +45,4 @@ export const CHECKSUMS_URL = `${RELEASES_URL}/download/SHA256SUMS`;
 export const SITE = "https://ripdpi.dev";
 export const TITLE = "RIPDPI: network-path toolkit for Android";
 export const DESCRIPTION =
-  "RIPDPI finds out why a site does not open on your network, applies TCP, TLS and QUIC strategies on the device, and routes through relays you control.";
+  "RIPDPI is a free, open-source Android app that finds why a site does not open on your network and helps fix it on the phone. No root needed.";

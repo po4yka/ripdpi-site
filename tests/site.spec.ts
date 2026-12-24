@@ -8,6 +8,7 @@ async function expectFallback(page: Page) {
   await expect(page.locator("canvas")).toHaveCount(0);
   await expect(page.locator("h1")).not.toHaveClass(/sr-only/);
   await expect(page.locator("header").getByRole("link", { name: "Download" })).toHaveAttribute("href", APK);
+  await expect(page.locator("#rip")).toContainText("Free Android app. Open source.");
 }
 
 /** The page runs: the prerendered HTML has no pause button. Before that, the page is the fallback by its nature. */
@@ -113,6 +114,10 @@ test.describe("without JavaScript", () => {
     await page.goto("/");
     await expect(page.locator("h1")).toBeVisible();
     await expect(page.locator("header").getByRole("link", { name: "Download" })).toHaveAttribute("href", APK);
+    await expect(page.locator("#rip").getByRole("link", { name: "Download for Android" })).toHaveAttribute("href", APK);
+    await page.locator("#rip").getByRole("link", { name: "See how it works" }).click();
+    await expect(page).toHaveURL(/#wall$/);
+    await expect(page.getByRole("heading", { name: "Every packet, scanned." })).toBeInViewport();
   });
 });
 
@@ -159,6 +164,45 @@ test("a shared chapter address opens its chapter", async ({ page }) => {
   await openWithoutScene(page, "/#relay");
   await expect(page.locator("[data-rail]").nth(6)).toHaveAttribute("aria-current", "true");
 });
+
+test("the first screen has the download and a way into the story, and takes them with it", async ({ page }) => {
+  await openWithoutScene(page);
+  const download = page.locator("#rip").getByRole("link", { name: "Download for Android" });
+  const more = page.locator("#rip").getByRole("link", { name: "See how it works" });
+  await expect(download).toHaveAttribute("href", APK);
+  await expect(page.locator("header")).toHaveAttribute("data-quiet", "true");
+  await more.click();
+  await expect(page.locator("[data-rail]").nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveURL(/#wall$/);
+  // Links that nobody can see must not take focus.
+  await expect(page.locator("#rip [data-interactive]")).toHaveCSS("visibility", "hidden");
+  await expect(page.locator("header")).toHaveAttribute("data-quiet", "false");
+  await page.keyboard.press("ArrowUp");
+  await expect(download).toBeVisible();
+});
+
+for (const [width, height] of [[1440, 900], [1280, 640], [844, 390], [390, 844], [320, 568]] as const) {
+  test(`the words of the first screen fit at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openWithoutScene(page);
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    const words = await box("[data-opening]");
+    const title = await page.locator("h1").evaluate((h1) => {
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      const { right, bottom } = range.getBoundingClientRect();
+      return { right, bottom };
+    });
+    expect(words.x).toBeGreaterThanOrEqual(0);
+    expect(words.x + words.width).toBeLessThanOrEqual(width);
+    expect(words.y + words.height).toBeLessThanOrEqual(height);
+    expect(words.y >= title.bottom || words.x >= title.right).toBe(true);
+    // The rail and the pause button stand at the right edge, over the frame.
+    const rail = await box("[data-rail-nav]");
+    const button = await box("#rip a[href$='.apk']");
+    expect(button.x + button.width <= rail.x || button.y >= rail.y + rail.height).toBe(true);
+  });
+}
 
 test("the header leads past the story", async ({ page }) => {
   await openWithoutScene(page);

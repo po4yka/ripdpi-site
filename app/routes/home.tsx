@@ -9,6 +9,7 @@ import { APK_URL, CHAPTERS, DESCRIPTION, RELEASES_URL, REPO_URL, SITE, TITLE, ty
 import { Details, Footer } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
+import { DownloadButton } from "~/story/DownloadButton";
 import { Mark } from "~/story/Mark";
 import type { TitlePlace } from "~/story/opening";
 import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
@@ -74,8 +75,10 @@ export function meta() {
 function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean; inScene: boolean }) {
   const Heading = first ? "h1" : "h2";
   return (
-    // On a narrow screen the first note runs under the scroll cue in the middle, so its foot keeps clear of the cue.
-    <div className={`relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] ${first ? "max-md:pb-[max(7vh,5rem)]" : ""}`}>
+    // The first screen has no scroll cue on a narrow screen, and its words need the room.
+    <div
+      className={`relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] ${chapter.facts ? "foot:pb-3" : ""}`}
+    >
       <Heading
         {...(inScene ? {} : { "data-fade": "" })}
         className={
@@ -90,7 +93,8 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
         {first ? <span data-title className="block">{chapter.caption}</span> : chapter.caption}
       </Heading>
       <div data-fade className="mt-auto flex flex-col items-start gap-6">
-        {chapter.note && (
+        {chapter.note && chapter.facts && <Opening note={chapter.note} facts={chapter.facts} />}
+        {chapter.note && !chapter.facts && (
           <p className="night-plate max-w-[34ch] border-l border-current/35 pl-4 font-mono text-[clamp(0.9375rem,1.25vw,1.125rem)] leading-relaxed text-pretty">
             {chapter.note}
           </p>
@@ -98,15 +102,7 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
         {chapter.id === "get" && (
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
           <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
-            <a
-              href={APK_URL}
-              className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base whitespace-nowrap max-[359px]:gap-3 max-[359px]:py-4 max-[359px]:pr-4 max-[359px]:pl-5 max-[359px]:text-sm font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
-            >
-              Download for Android
-              <span aria-hidden="true" className="transition-transform duration-(--duration-quick) group-hover/cta:translate-y-0.5">
-                ↓
-              </span>
-            </a>
+            <DownloadButton />
             <p className="night-plate font-mono text-sm leading-relaxed text-night-light/80 max-[359px]:mr-8 max-[359px]:text-xs [@media(max-height:500px)]:max-w-[36ch]">
               For arm64 phones, almost all since 2017 ·{" "}
               <a href={RELEASES_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
@@ -120,6 +116,33 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
             </p>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The words of the first screen: what the app is, what it costs, and the two ways on. Where the frame is wide they
+ * stand under the moon, to the right of the stone (it grows with the height of the frame, so they keep 20vh from the
+ * middle); on a tall one they stand at the foot, over a shade of their own.
+ */
+function Opening({ note, facts }: { note: string; facts: string }) {
+  return (
+    <div data-opening className="relative isolate flex flex-col self-stretch items-start gap-3 short:gap-2 stage:ml-[min(50%+20vh,100%-19.5rem)] stage:gap-4 stage:short:ml-[calc(50%+20vh)] stage:short:gap-2.5 stage:short:pr-6">
+      {/* The hem of the ghost goes into the night here, so the words read over it. */}
+      <div aria-hidden="true" className="absolute inset-x-[calc(var(--gutter)*-1)] -top-10 -bottom-6 -z-10 bg-[linear-gradient(to_top,var(--night)_calc(100%-3rem),transparent)] stage:hidden" />
+      <p className="text-[clamp(1.125rem,5.4vw,1.75rem)] leading-[1.2] font-medium tracking-[-0.02em] text-balance stage:text-[clamp(1.25rem,2.3vw,1.875rem)]">{note}</p>
+      <p className="font-mono text-xs leading-normal text-balance opacity-85">{facts}</p>
+      {/* Hidden once the chapter is gone, as the links of the last chapter are until it comes. */}
+      <div data-interactive className="pointer-events-auto flex flex-col items-start gap-1 stage:mt-1">
+        <DownloadButton />
+        <a
+          href="#wall"
+          data-goto="wall"
+          className="inline-flex min-h-11 items-center font-mono text-sm underline decoration-current/40 underline-offset-4 hover:decoration-current"
+        >
+          See how it works
+        </a>
       </div>
     </div>
   );
@@ -171,6 +194,8 @@ export default function Home() {
         current = Math.min(CHAPTERS.length - 1, Math.floor(c + 0.12));
         rail.forEach((a, i) => a.setAttribute("aria-current", String(i === current)));
         if (cue) cue.style.opacity = String(1 - smoothstep(0, 0.02, progress));
+        // One download is the main one at a time: the header's stays quiet while the first screen shows its own.
+        if (header) header.dataset.quiet = String(chapterShown(0, c) > 0.5);
       };
       const trigger = ScrollTrigger.create({
         trigger: storyEl.current,
@@ -232,6 +257,11 @@ export default function Home() {
         window.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
         name(i);
       };
+      const links = gsap.utils.toArray<HTMLElement>("[data-goto]");
+      const onLink = (e: MouseEvent) => {
+        e.preventDefault();
+        go(CHAPTERS.findIndex((chapter) => chapter.id === (e.currentTarget as HTMLElement).dataset.goto));
+      };
       const onRail = (e: MouseEvent) => {
         e.preventDefault();
         go(rail.indexOf(e.currentTarget as HTMLElement));
@@ -259,6 +289,7 @@ export default function Home() {
         go(to);
       };
       rail.forEach((a) => a.addEventListener("click", onRail));
+      links.forEach((a) => a.addEventListener("click", onLink));
       window.addEventListener("keydown", onKey);
       window.addEventListener("scrollend", onScrollEnd);
       window.addEventListener("wheel", dropGoal, { passive: true });
@@ -266,6 +297,7 @@ export default function Home() {
       window.addEventListener("resize", dropGoal);
       return () => {
         rail.forEach((a) => a.removeEventListener("click", onRail));
+        links.forEach((a) => a.removeEventListener("click", onLink));
         window.removeEventListener("keydown", onKey);
         window.removeEventListener("scrollend", onScrollEnd);
         window.removeEventListener("wheel", dropGoal);
@@ -311,7 +343,8 @@ export default function Home() {
       </a>
       <header
         data-header
-        className="fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between gap-2 px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
+        data-quiet="true"
+        className="group/header fixed inset-x-0 top-0 z-20 mx-auto flex max-w-(--content-max) items-center justify-between gap-2 px-(--gutter) py-5 font-mono text-xs tracking-[0.14em] uppercase data-[solid=true]:bg-night"
       >
         <a href="/" className="flex items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-5" />
@@ -325,10 +358,10 @@ export default function Home() {
             Questions
           </a>
         </nav>
-        {/* The one signal-coloured thing on the first screen, where the scene itself has no live path yet. */}
+        {/* Quiet on the first screen, which has the large download, and in the signal colour after it. */}
         <a
           href={APK_URL}
-          className="flex min-h-10 items-center bg-signal-night px-4 font-medium text-night transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96]"
+          className="flex min-h-10 items-center bg-signal-night px-4 font-medium text-night transition-[background-color,color,box-shadow,filter,scale] group-data-[quiet=true]/header:bg-night/80 group-data-[quiet=true]/header:text-night-light group-data-[quiet=true]/header:inset-ring group-data-[quiet=true]/header:inset-ring-current/45 duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96]"
         >
           Download
         </a>
@@ -370,12 +403,13 @@ export default function Home() {
       )}
       </div>
 
-      {/* Shown on the first screen only, and only where the page can take it away again. */}
+      {/* Shown on the first screen only, and only where the page can take it away again. On a tall screen the words
+          and "See how it works" stand in its place. */}
       {hydrated && (
         <div
           data-cue
           aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex flex-col items-center gap-1 font-mono text-xs tracking-[0.14em] uppercase"
+          className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex flex-col items-center gap-1 font-mono text-xs tracking-[0.14em] uppercase foot:hidden"
         >
           Scroll
           <span data-cue-arrow>↓</span>
