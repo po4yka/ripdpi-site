@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { CHAPTERS } from "~/story/chapters";
+import { opening } from "~/story/opening";
 import { chapterShown } from "~/story/progress";
 import { smoothstep, useChapter, usePalette } from "./kit";
 import { backOff, shotAt } from "./shots";
@@ -29,7 +30,14 @@ function lineCount(caption: string, ems: number): number {
   return lines;
 }
 
-export function Captions() {
+/** What the page needs from the first caption: its mesh, and its layout in the plane of the text. */
+export interface TitleText extends THREE.Object3D {
+  textRenderInfo: { blockBounds: [left: number, bottom: number, right: number, top: number] };
+  fontSize: number;
+}
+
+/** `onTitle` gets the first caption each time its letters are ready to draw. */
+export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
   const palette = usePalette();
   // The lightest thing in the frame, kept just under the bloom threshold so the words do not glow.
   const color = useMemo(() => palette.nightLight.clone().multiplyScalar(1.25), [palette]);
@@ -71,7 +79,7 @@ export function Captions() {
     texts.current.forEach((t, i) => {
       if (!t) return;
       // The first caption gives way early to the carving it names.
-      const a = i === 0 ? 1 - smoothstep(0.16, 0.28, c) : chapterShown(i, c);
+      const a = i === 0 ? (1 - smoothstep(0.16, 0.28, c)) * opening.words : chapterShown(i, c);
       t.visible = a > 0.005;
       t.fillOpacity = a;
       // Rises a little as it comes in, and keeps rising as it goes.
@@ -96,6 +104,7 @@ export function Captions() {
             anchorX="left"
             anchorY="middle"
             color={color}
+            onSync={i === 0 ? onTitle : undefined}
           >
             {ch.caption}
           </Text>

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+import { opening } from "~/story/opening";
 import { arc, hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
 import { Shadow } from "./Ghost";
 import { normalMap } from "./shapes";
@@ -33,6 +34,9 @@ function crescent(): THREE.ShapeGeometry {
   s.absarc(dx, dy, r, turn - dark, turn + dark - 2 * Math.PI, true);
   return new THREE.ShapeGeometry(s, 48);
 }
+
+/** How strong the halo of the moon is. */
+const HALO = 0.16;
 
 /** The shafts of moonlight: which way each falls from the moon (0 is straight down), how wide and how long. */
 const SHAFTS = [
@@ -72,6 +76,9 @@ export function Sky() {
   const palette = usePalette();
   const time = useSceneTime();
   const group = useRef<THREE.Group>(null!);
+  const disc = useRef<THREE.MeshBasicMaterial>(null!);
+  const glow = useRef<THREE.MeshBasicMaterial>(null!);
+  const full = useMemo(() => palette.nightLight.clone().multiplyScalar(1.5), [palette]);
   const shafts = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const shaft = useMemo(() => shaftTexture(), []);
   const shaftGeometry = useMemo(() => new THREE.PlaneGeometry().translate(0, -0.5, 0), []);
@@ -129,8 +136,11 @@ export function Sky() {
     group.current.position.copy(camera.position);
     starMaterial.uniforms.time!.value = time.current;
     starMaterial.uniforms.dpr!.value = gl.getPixelRatio();
+    // An unlit moon is the sky's own dark, not a black shape on it.
+    disc.current.color.lerpColors(palette.sky, full, opening.moon);
+    glow.current.opacity = HALO * opening.moon;
     // The shafts breathe, each at its own pace, as thin cloud passes the moon.
-    shafts.current.forEach((m, i) => m && (m.opacity = 0.05 + 0.025 * Math.sin(time.current * (0.21 + i * 0.07) + i * 1.9)));
+    shafts.current.forEach((m, i) => m && (m.opacity = (0.05 + 0.025 * Math.sin(time.current * (0.21 + i * 0.07) + i * 1.9)) * opening.light));
   });
 
   const tall = useThree((s) => s.size.width < s.size.height);
@@ -149,7 +159,7 @@ export function Sky() {
       >
         <mesh renderOrder={-1} scale={26}>
           <planeGeometry />
-          <meshBasicMaterial map={halo} color={palette.nightLight} transparent opacity={0.16} fog={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+          <meshBasicMaterial ref={glow} map={halo} color={palette.nightLight} transparent opacity={HALO} fog={false} depthWrite={false} blending={THREE.AdditiveBlending} />
         </mesh>
         {SHAFTS.map((s, i) => (
           // Each starts clear of the moon's disc, so the dark of the crescent stays dark.
@@ -169,7 +179,7 @@ export function Sky() {
           </group>
         ))}
         <mesh renderOrder={-1} geometry={moonShape}>
-          <meshBasicMaterial color={palette.nightLight.clone().multiplyScalar(1.5)} fog={false} depthWrite={false} />
+          <meshBasicMaterial ref={disc} color={full} fog={false} depthWrite={false} />
         </mesh>
       </group>
     </group>
@@ -551,7 +561,7 @@ export function Mist() {
   useFrame(() => {
     mats.current.forEach((m, i) => {
       if (!m?.map) return;
-      m.color.copy(arc.tint);
+      m.color.copy(arc.tint).multiplyScalar(opening.light);
       m.map.offset.x = time.current * layers[i]!.speed;
     });
   });

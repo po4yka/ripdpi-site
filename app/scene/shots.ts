@@ -69,6 +69,9 @@ const TALL: Record<string, Partial<Shot>> = {
   get: { x: 1.2, lookX: 1.2 },
 };
 
+/** The camera's vertical angle of view, in degrees. */
+export const FOV = 42;
+
 /** The shot of chapter `i` on a screen of this aspect, in world coordinates. */
 export function shotAt(i: number, aspect: number): Shot {
   const c = CHAPTERS[Math.min(CHAPTERS.length - 1, Math.max(0, i))]!;
@@ -81,4 +84,10 @@ export function shotAt(i: number, aspect: number): Shot {
  */
 export function backOff(aspect: number): number {
   return Math.min(1.7, Math.max(1, 1.78 / aspect));
+}
+
+/** Where the camera stands and looks for a shot on a screen of this aspect: portrait screens back off and rise. */
+export function cameraAt(shot: Pick<Shot, "x" | "y" | "z" | "lookX" | "lookY">, aspect: number) {
+  const far = backOff(aspect);
+  return { x: shot.x, y: shot.y + (far - 1) * 1.6, z: shot.z * far, lookX: shot.lookX, lookY: shot.lookY + (far - 1) * 0.8 };
 }

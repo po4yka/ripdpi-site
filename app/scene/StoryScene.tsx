@@ -6,8 +6,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
 import { CHAPTERS } from "~/story/chapters";
+import { opening, type TitlePlace } from "~/story/opening";
 import { chapterPosition, story } from "~/story/progress";
-import { Captions } from "./Captions";
+import { Captions, type TitleText } from "./Captions";
 import { Bursts } from "./Effects";
 import {
   arc,
@@ -17,6 +18,7 @@ import {
   makeMaterials,
   makePalette,
   MaterialsContext,
+  moonlight,
   PaletteContext,
   pointer,
   smoothstep,
@@ -25,7 +27,7 @@ import {
   useSceneTime,
 } from "./kit";
 import { Cable, Dust, Fence, Grove, Grass, Ground, Hills, Mist, MOON_DIR, Sky } from "./Scenery";
-import { backOff, shotAt } from "./shots";
+import { cameraAt, FOV, shotAt } from "./shots";
 import {
   BarrierStation,
   CheckpointStation,
@@ -83,6 +85,11 @@ function peakBloom(bloom: BloomEffect | null): void {
 /** A touch device starts one level down: its first seconds must not stutter while the monitor makes up its mind. */
 const startLevel = () => (window.matchMedia("(pointer: coarse)").matches ? 1 : 0);
 
+/** The strength of the moonlight, of the fill from the viewer's side and of the sky. */
+const MOON = 2.6;
+const FILL = 0.35;
+const SKY = 0.3;
+
 function Director({
   animate,
   focus,
@@ -98,6 +105,7 @@ function Director({
   const scene = useThree((s) => s.scene);
   const moon = useRef<THREE.DirectionalLight>(null!);
   const fill = useRef<THREE.DirectionalLight>(null!);
+  const sky = useRef<THREE.HemisphereLight>(null!);
   const look = useMemo(() => new THREE.Vector3(), []);
   const lastPointer = useMemo(() => new THREE.Vector2(), []);
   const started = useRef(false);
@@ -132,14 +140,23 @@ function Director({
     arc.horizon.copy(palette.horizon).lerp(hue, 0.07 * share);
     fill.current.color.copy(arc.tint);
 
+    // The opening brings the light up from the dark.
+    const light = opening.light;
+    arc.horizon.lerp(palette.sky, 1 - light);
+    moonlight.value = light;
+    moon.current.intensity = MOON * light;
+    fill.current.intensity = FILL * light;
+    sky.current.intensity = SKY * light;
+
     const aspect = state.size.width / state.size.height;
-    const shot = lerpShot(chapter.current, aspect);
+    const shot = cameraAt(lerpShot(chapter.current, aspect), aspect);
     const cam = state.camera;
-    const far = backOff(aspect);
     // The pointer moves the camera a little, and a slow breath keeps the frame alive while the reader stops
     // scrolling. A paused scene keeps the last of both, so the camera does not jump; reduced motion has neither.
     if (animate) drift.current = { px: state.pointer.x * 0.5, py: state.pointer.y * 0.25, sway: Math.sin(clock.current * 0.25) * 0.15 };
-    const { px, py, sway } = drift.current;
+    const px = drift.current.px * opening.drift;
+    const py = drift.current.py * opening.drift;
+    const sway = drift.current.sway * opening.drift;
     // Under reduced motion a frame is drawn only on scroll, so the camera goes straight to its place instead of
     // easing there over frames that never come.
     // The first frame does the same, so a page that opens in mid-story or on a tall screen does not fly in from
@@ -148,9 +165,9 @@ function Director({
     started.current = true;
     const ease = (from: number, to: number) => (settle ? THREE.MathUtils.damp(from, to, 3, delta) : to);
     cam.position.x = ease(cam.position.x, shot.x + px + sway);
-    cam.position.y = ease(cam.position.y, shot.y + py + (far - 1) * 1.6);
-    cam.position.z = ease(cam.position.z, shot.z * far);
-    look.set(shot.lookX - px * 0.4, shot.lookY + (far - 1) * 0.8, 0);
+    cam.position.y = ease(cam.position.y, shot.y + py);
+    cam.position.z = ease(cam.position.z, shot.z);
+    look.set(shot.lookX - px * 0.4, shot.lookY, 0);
     cam.lookAt(look);
 
     const fog = scene.fog as THREE.Fog | null;
@@ -169,13 +186,13 @@ function Director({
 
   return (
     <>
-      <hemisphereLight args={[palette.nightLight, palette.night, 0.3]} />
+      <hemisphereLight ref={sky} args={[palette.nightLight, palette.night, SKY]} />
       {/* A faint cold fill from the viewer's side, so the faces turned from the moon do not drown. */}
-      <directionalLight ref={fill} position={[-6, 5, 20]} color={palette.nightLight} intensity={0.35} />
+      <directionalLight ref={fill} position={[-6, 5, 20]} color={palette.nightLight} intensity={FILL} />
       <directionalLight
         ref={moon}
         color={palette.nightLight}
-        intensity={2.6}
+        intensity={MOON}
         castShadow
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
@@ -215,14 +232,29 @@ function ShadowRig() {
   return null;
 }
 
-/** Tells the page once the first frame is on screen, so the page keeps its own heading until then. */
-function FirstFrame({ onReady }: { onReady: () => void }) {
+/** Where the first caption stands on screen, from its real place in front of the camera. */
+function titlePlace(title: TitleText, camera: THREE.Camera, { width, height }: { width: number; height: number }): TitlePlace {
+  title.updateWorldMatrix(true, false);
+  const toClip = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(title.matrixWorld);
+  const [left, , , top] = title.textRenderInfo.blockBounds;
+  const column = (x: number, y: number, w: number) => {
+    const p = new THREE.Vector4(x, y, 0, w).applyMatrix4(toClip);
+    return [((p.x + p.w) * width) / 2, ((p.w - p.y) * height) / 2, p.w] as const;
+  };
+  return [column(left, top, 1), column(title.fontSize, 0, 0), column(0, -title.fontSize, 0)];
+}
+
+/**
+ * Tells the page once a frame with the letters of the title is on screen, and where the title stands in it, so the
+ * page keeps its own heading until then.
+ */
+function FirstFrame({ title, onReady }: { title: { current: TitleText | null }; onReady: (place: TitlePlace) => void }) {
   const done = useRef(false);
-  useFrame(() => {
-    if (done.current) return;
+  useFrame(({ camera, size }) => {
+    if (done.current || !title.current) return;
     done.current = true;
     // After this frame is drawn, not during it.
-    requestAnimationFrame(onReady);
+    requestAnimationFrame(() => title.current && onReady(titlePlace(title.current, camera, size)));
   });
   return null;
 }
@@ -243,7 +275,7 @@ interface StorySceneProps {
   animate: boolean;
   /** Reduced motion: the clock stands at the still picture. A pause keeps the clock where it stopped. */
   still: boolean;
-  onReady: () => void;
+  onReady: (title: TitlePlace) => void;
   onLost: () => void;
 }
 
@@ -258,6 +290,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
     if (still) clock.current = STILL;
   }, [still]);
   const focus = useRef<DepthOfFieldEffect | null>(null);
+  const title = useRef<TitleText | null>(null);
   const [level, setLevel] = useState(startLevel);
   const quality = QUALITY[level]!;
   // Under the story the scene scrolls away, and a scene nobody sees must not keep the GPU busy.
@@ -280,7 +313,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
       ref={canvas}
       flat
       shadows="percentage"
-      camera={{ position: [1.6, 1.5, 12.5], fov: 42, near: 0.1, far: 200 }}
+      camera={{ position: [1.6, 1.5, 12.5], fov: FOV, near: 0.1, far: 200 }}
       dpr={[1, quality.dpr]}
       frameloop={!onScreen ? "never" : animate ? "always" : "demand"}
       gl={{ antialias: false, powerPreference: "high-performance" }}
@@ -298,7 +331,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
               ) : (
                 <DemandBridge />
               )}
-              <FirstFrame onReady={onReady} />
+              <FirstFrame title={title} onReady={onReady} />
               <Director animate={animate} focus={focus} shadowMap={quality.shadowMap} />
               <ShadowRig />
               <Sky />
@@ -311,7 +344,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
               <Mist />
               <Cable />
               <Bursts />
-              <Captions />
+              <Captions onTitle={(text) => void (title.current = text)} />
               <RipStation />
               <WallStation />
               <CheckpointStation />
