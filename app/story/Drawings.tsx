@@ -176,7 +176,7 @@ function Packet({ x, y, w, name, refused = false }: { x: number; y: number; w: n
   return (
     <g>
       <rect className={refused ? "danger" : undefined} x={x} y={y - 13} width={w} height={26} rx={2} />
-      <text x={x + w / 2} y={y + 5} textAnchor="middle" fontSize={13} letterSpacing={0}>
+      <text x={x + w / 2} y={y + 5} textAnchor="middle" style={{ letterSpacing: 0 }}>
         {name}
       </text>
     </g>

@@ -19,7 +19,7 @@ const DEPTH = 0.92;
 const LAMP_Y = 60.5 * U;
 /** The face of the door stands this far behind the face of the arch. */
 const DOOR_Z = DEPTH / 2 - 0.22;
-export const GATE_H = SPRING + OPEN + RING;
+const GATE_H = SPRING + OPEN + RING;
 /** The lamps stay under the words of the chapter. */
 const SCALE = 0.9;
 /** The road runs along x: the gate turns far enough for a packet to go straight through it and not touch the jambs. */
@@ -185,7 +185,7 @@ export function Gate({
     lamp.current.scale.setScalar(passed ? 1 + Math.exp(-age * 7) * Math.sin(age * 18) * 0.35 : 1);
     face.current.color.copy(dull).lerp(palette.dangerGlow, refused).lerp(palette.signalGlow, clear);
     if (label.current) label.current.fillOpacity = passed ? 0 : 1 - Math.max(looks, refused);
-    // The eye opens, blinks slowly and follows the packet.
+    // The eye opens and blinks slowly.
     const eyed = passed || blocked ? 0 : looks;
     eye.current.visible = eyed > 0.01;
     eye.current.scale.set(eyed, eyed * (0.25 + 0.75 * Math.abs(Math.sin(t * 1.5 + number))), 1);

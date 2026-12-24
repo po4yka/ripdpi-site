@@ -64,12 +64,12 @@ const DOOR = GLOBE - 1.15;
 // The three moves are steps of the app's packet strategies: split; disorder, where a later part arrives first; and
 // fake, a copy that lives too short to get to the server.
 const HEAD_X: readonly Key[] = [
-  [-0.3, -10.8], [0.03, head(A)], [0.085, head(A)], [0.105, head(A) - RECOIL], [0.125, head(A) - RECOIL], [0.155, head(A) - RECOIL - 0.1],
+  [-0.3, -11.1], [0.03, head(A)], [0.085, head(A)], [0.105, head(A) - RECOIL], [0.125, head(A) - RECOIL], [0.155, head(A) - RECOIL - 0.1],
   [0.255, head(A) - RECOIL - 0.1], [0.31, head(B)], [0.315, head(B)], [0.345, headFirst(B)],
   [0.38, headFirst(B)], [0.41, headFirst(WAIT) - 1], [0.445, head(WAIT)], [0.495, head(WAIT)], [0.535, head(DOOR)], [0.545, head(DOOR)], [0.57, GLOBE - 0.3],
 ];
 const TAIL_X: readonly Key[] = [
-  [-0.3, -10.8 + WHOLE / 2], [0.03, tail(A)], [0.085, tail(A)], [0.105, tail(A) - RECOIL], [0.125, tail(A) - RECOIL], [0.155, tail(A) - 0.05],
+  [-0.3, -10.6], [0.03, tail(A)], [0.085, tail(A)], [0.105, tail(A) - RECOIL], [0.125, tail(A) - RECOIL], [0.155, tail(A) - 0.05],
   [0.245, tail(A) - 0.05], [0.295, tail(B)], [0.315, tail(B)], [0.345, tailLast(B)],
   [0.385, tailLast(B)], [0.445, tail(WAIT)], [0.495, tail(WAIT)], [0.535, tail(DOOR)], [0.545, tail(DOOR)], [0.57, GLOBE - 0.3],
 ];
@@ -92,6 +92,8 @@ const READINGS: readonly Reading[] = [
 ];
 /** When each barrier finds no match. Its door goes down right after. */
 const CLEAR = [0.23, 0.376, 0.48] as const;
+/** When each barrier starts to look. */
+const LOOKS = [-0.02, 0.33, 0.445] as const;
 
 /** The scanner's line of light, brightest at its front edge, with the light that it trails. */
 function lineTexture(): THREE.Texture {
@@ -162,8 +164,12 @@ export function BarrierStation() {
     packet.current.visible = there > 0.01;
     const rise = smoothstep(0.54, 0.565, p) * 0.8;
     const y = ROAD + bob + rise;
-    h.position.set(track(HEAD_X, p), y + Math.sin(smoothstep(0.315, 0.345, p) * Math.PI) * HOP, 0);
-    t.position.set(track(TAIL_X, p), y + Math.sin(smoothstep(0.41, 0.445, p) * Math.PI) * HOP * 0.7, 0);
+    // The head jumps over the tail in front of it. Behind the second barrier the tail jumps back, and the head makes
+    // room at the back: a jump to the front would hit the arch.
+    const over = Math.sin(smoothstep(0.315, 0.345, p) * Math.PI);
+    const back = Math.sin(smoothstep(0.41, 0.445, p) * Math.PI);
+    h.position.set(track(HEAD_X, p), y + over * HOP, (over - back) * 0.45);
+    t.position.set(track(TAIL_X, p), y + back * HOP * 0.7, 0);
     h.scale.setScalar(there);
     t.scale.setScalar(there);
 
@@ -195,11 +201,10 @@ export function BarrierStation() {
 
     gates.forEach(({ current: g }, i) => {
       const clear = CLEAR[i]!;
-      const from = [-0.02, 0.33, 0.445][i]!;
-      g.looks = during(from, clear, p);
+      g.looks = during(LOOKS[i]!, clear, p);
       g.refused = i === 0 ? refused : 0;
       g.clear = smoothstep(clear, clear + 0.004, p);
-      g.open = smoothstep(clear + 0.002, clear + (i === 0 ? 0.03 : 0.018), p);
+      g.open = still && i === 0 ? 1 : smoothstep(clear + 0.002, clear + (i === 0 ? 0.03 : 0.018), p);
       if (crossed(marks.current[i]!, p, clear + 0.01)) {
         burst(SPOT.set(X0 + GATES[i]! - 0.2, 0.2, 0.5), palette.stone, 6, { speed: 1.6, size: 0.08, gravity: 9, span: 1.4 });
       }

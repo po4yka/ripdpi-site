@@ -88,8 +88,14 @@ export function backOff(aspect: number): number {
 
 /** How far the camera has moved along the road at story position `c`. It gives the place back on the way to the next station. */
 export function travelAt(c: number, aspect: number): number {
-  const i = Math.max(0, Math.floor(c));
-  return (shotAt(i, aspect).travel ?? 0) * smoothstep(0.23, 0.55, c - i) * (1 - smoothstep(0.6, 1, c - i));
+  const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(c)));
+  const id = CHAPTERS[i]!.id;
+  const travel = (aspect > 1 ? WIDE : TALL)[id]?.travel ?? SHOTS[id]!.travel ?? 0;
+  if (!travel) return 0;
+  // Three moves with a rest after each: at the second barrier, at the third and at the globe.
+  const p = c - i;
+  const share = 0.28 * smoothstep(0.23, 0.33, p) + 0.35 * smoothstep(0.375, 0.45, p) + 0.37 * smoothstep(0.495, 0.55, p);
+  return travel * share * (1 - smoothstep(0.6, 1, p));
 }
 
 /** The eased travel of the camera, set by the director for every frame. The captions move with it. */
