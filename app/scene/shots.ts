@@ -1,3 +1,5 @@
+import * as THREE from "three";
+
 import { CHAPTERS } from "~/story/chapters";
 import { smoothstep } from "~/story/progress";
 
@@ -81,7 +83,7 @@ const TALL: Record<string, Partial<Shot>> = {
   // The lamps up to the break, and the ghost that ends its walk beside it.
   trouble: { x: 0.9, lookX: 1.5 },
   // The phone, the arc and the wall: the tap and what it opens.
-  connect: { x: -2, lookX: -1.5 },
+  connect: { x: -2.7, lookX: -2.2, z: 14 },
   // The packet at one barrier, large enough to read: the camera goes along with it to the globe.
   barrier: { x: -6.1, lookX: -6.1, z: 14, travel: 12.7 },
   // The device, the relay and the globe, which stand closer together here (see `RelayStation`).
@@ -125,3 +127,32 @@ export function travelAt(c: number, aspect: number): number {
 
 /** The eased travel of the camera, set by the director for every frame. The captions move with it. */
 export const dolly = { x: 0 };
+
+/** A place in the frame of a shot: from the middle, in half frames, and the share of the frame height it fills. */
+export interface Framed {
+  right: number;
+  up: number;
+  share: number;
+}
+
+const cam = new THREE.Vector3();
+const ahead = new THREE.Vector3();
+const side = new THREE.Vector3();
+const over = new THREE.Vector3();
+
+/**
+ * Where a prop of this height stands so that it fills its share of the frame of chapter `i`, whatever the screen
+ * measures. `p` is the progress in the chapter: the prop keeps its size while the camera pushes in. It gives the
+ * middle of the prop, and the turn about y that makes it face the camera.
+ */
+export function placeInFrame(i: number, aspect: number, p: number, height: number, at: Framed, out: THREE.Vector3): number {
+  const from = cameraAt(shotAt(i, aspect), aspect);
+  cam.set(from.x, from.y, from.z * (1 - 0.1 * smoothstep(0, 0.6, p)));
+  ahead.set(from.lookX, from.lookY, 0).sub(cam).normalize();
+  side.crossVectors(ahead, THREE.Object3D.DEFAULT_UP).normalize();
+  over.crossVectors(side, ahead);
+  const half = height / at.share / 2;
+  const distance = half / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  out.copy(cam).addScaledVector(ahead, distance).addScaledVector(side, at.right * half * aspect).addScaledVector(over, at.up * half);
+  return Math.atan2(cam.x - out.x, cam.z - out.z);
+}

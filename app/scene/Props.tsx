@@ -292,28 +292,6 @@ export function AppMark({ position, glyph = 0 }: { position: [number, number, nu
   );
 }
 
-/**
- * The key of the tunnel, as it shows on the device's screen (ConnectScene.kt): a bow, a shaft and two teeth. The
- * station gives the material, so it can light the key and let it breathe.
- */
-export function Key({ material }: { material: THREE.Material }) {
-  return (
-    <group>
-      <mesh position={[-0.2, 0, 0]} material={material}>
-        <ringGeometry args={[0.09, 0.17, 28]} />
-      </mesh>
-      <mesh position={[0.15, 0, 0]} material={material}>
-        <planeGeometry args={[0.4, 0.07]} />
-      </mesh>
-      {[0.2, 0.31].map((x) => (
-        <mesh key={x} position={[x, -0.09, 0]} material={material}>
-          <planeGeometry args={[0.07, 0.13]} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 /** The sealed name the ghost carries over its head (CheckpointScene.kt, card): a paper card with a padlock. It floats in
  * front of the stamp's path, so the stamp comes down behind it.
  */
