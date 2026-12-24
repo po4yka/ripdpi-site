@@ -111,7 +111,8 @@ export function RipStation() {
       <Tomb state={tomb} x={x0} />
       <Ghost state={ghost} id={1} light />
       <Crow state={crow} time={time} />
-      <Tree x={x0 - 7.5} z={-2} />
+      {/* Behind the caption, so its branches do not cross the letters. */}
+      <Tree x={x0 - 10.6} z={-7} scale={1.34} />
     </group>
   );
 }
@@ -909,7 +910,7 @@ export function NightStation() {
           <meshBasicMaterial color={palette.signalGlow} />
         </mesh>
       ))}
-      <Tree x={x0 - 11} z={-2.5} scale={1.1} seed={23} />
+      <Tree x={x0 - 12.5} z={-7} scale={1.35} seed={23} />
     </group>
   );
 }

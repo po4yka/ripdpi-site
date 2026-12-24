@@ -1,7 +1,8 @@
 import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
 import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
 
-const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
+// The scroll margin and the padding keep a heading that a link jumps to clear of the fixed header, which is 80 px high.
+const SECTION = "scroll-mt-6 mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
 const SUBTITLE = "text-xl leading-tight font-semibold tracking-[-0.02em]";
 // A tall box round one line of text, so a finger finds it.

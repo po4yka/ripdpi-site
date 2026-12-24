@@ -12,6 +12,8 @@ const TO = 167;
 
 /** Where the moon stands in the sky, as a direction from the viewer. The moonlight comes from it. */
 export const MOON_DIR = new THREE.Vector3(0.42, 0.36, -0.83).normalize();
+/** The left edge of the moon on a landscape screen, relative to the camera. */
+export const MOON_EDGE = MOON_DIR.clone().multiplyScalar(80).add(new THREE.Vector3(-4.8, 0, 0));
 
 /**
  * Where the moon is drawn on a portrait screen, which is too narrow to see `MOON_DIR`: nearer the middle, in the
