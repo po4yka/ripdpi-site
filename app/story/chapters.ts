@@ -29,6 +29,10 @@ export const CHAPTERS: readonly Chapter[] = [
 
 export const REPO_URL = "https://github.com/po4yka/RIPDPI";
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;
+/** The build for almost all phones. The release assets keep their names, so this always gives the latest one. */
+export const APK_URL = `${RELEASES_URL}/download/app-github-release-arm64-v8a.apk`;
+export const UNIVERSAL_APK_URL = `${RELEASES_URL}/download/app-github-release-universal.apk`;
+export const CHECKSUMS_URL = `${RELEASES_URL}/download/SHA256SUMS`;
 
 export const SITE = "https://ripdpi.dev";
 export const TITLE = "RIPDPI: network-path toolkit for Android";

@@ -1,10 +1,11 @@
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 
 import { useHydrated, useReducedMotion, useWebGL2 } from "~/lib/environment";
-import { CHAPTERS, DESCRIPTION, RELEASES_URL, REPO_URL, SITE, TITLE, type Chapter } from "~/story/chapters";
+import { SceneBoundary } from "~/scene/SceneBoundary";
+import { APK_URL, CHAPTERS, DESCRIPTION, RELEASES_URL, REPO_URL, SITE, TITLE, type Chapter } from "~/story/chapters";
 import { Details } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
@@ -42,7 +43,7 @@ export function meta() {
             image: `${SITE}/og.jpg`,
             operatingSystem: "Android 8.1+",
             applicationCategory: "UtilitiesApplication",
-            downloadUrl: RELEASES_URL,
+            downloadUrl: APK_URL,
             sameAs: REPO_URL,
             license: "https://www.gnu.org/licenses/agpl-3.0.html",
             isAccessibleForFree: true,
@@ -71,7 +72,8 @@ export function meta() {
 function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean; inScene: boolean }) {
   const Heading = first ? "h1" : "h2";
   return (
-    <div className="relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh]">
+    // On a narrow screen the note runs under the scroll cue in the middle, so its foot keeps clear of the cue.
+    <div className="relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] max-md:pb-[max(7vh,5rem)]">
       <Heading
         {...(inScene ? {} : { "data-fade": "" })}
         className={
@@ -90,7 +92,7 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
           <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
             <a
-              href={RELEASES_URL}
+              href={APK_URL}
               className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
             >
               Download for Android
@@ -98,7 +100,12 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
                 ↓
               </span>
             </a>
-            <p className="font-mono text-sm opacity-80">
+            <p className="font-mono text-sm leading-relaxed opacity-80">
+              For arm64 phones, almost all since 2017 ·{" "}
+              <a href={RELEASES_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+                other builds
+              </a>
+              <br />
               Android 8.1+ · AGPL-3.0 ·{" "}
               <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
@@ -115,7 +122,10 @@ export default function Home() {
   const root = useRef<HTMLDivElement>(null);
   const storyEl = useRef<HTMLDivElement>(null);
   const hydrated = useHydrated();
-  const webgl = useWebGL2();
+  // A scene that failed or lost its context counts as no WebGL: the page goes on with the line drawings.
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const failScene = useCallback(() => setSceneFailed(true), []);
+  const webgl = useWebGL2() && !sceneFailed;
   const reduced = useReducedMotion();
   const [sceneReady, setSceneReady] = useState(false);
   const inScene = webgl && sceneReady;
@@ -236,7 +246,7 @@ export default function Home() {
         onComplete: () => setMarkGone(true),
       });
     },
-    { scope: root, dependencies: [inScene] },
+    { scope: root, dependencies: [inScene], revertOnUpdate: true },
   );
 
   return (
@@ -251,7 +261,7 @@ export default function Home() {
         </a>
         {/* The one signal-coloured thing on the first screen, where the scene itself has no live path yet. */}
         <a
-          href={RELEASES_URL}
+          href={APK_URL}
           className="flex min-h-10 items-center bg-signal-night px-4 font-medium text-night transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96]"
         >
           Download
@@ -289,9 +299,11 @@ export default function Home() {
       {/* Scene layer: stays on screen for the whole story. Without WebGL it is empty, and the frames draw the story. */}
       <div className="sticky top-0 h-dvh overflow-hidden" aria-hidden="true">
         {webgl && (
-          <Suspense fallback={null}>
-            <StoryScene animate={!reduced} onReady={() => setSceneReady(true)} />
-          </Suspense>
+          <SceneBoundary onFail={failScene}>
+            <Suspense fallback={null}>
+              <StoryScene animate={!reduced} onReady={() => setSceneReady(true)} onLost={failScene} />
+            </Suspense>
+          </SceneBoundary>
         )}
         {/* The foot of the frame goes back into the night, so the notes read over the grass. */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[32vh] bg-linear-to-t from-night/80 to-transparent" />
@@ -306,7 +318,7 @@ export default function Home() {
               {/* Behind the words: the mark on the first chapter, until the scene has drawn a frame and it fades
                   into it; without WebGL the mark stays, and each later chapter has its line drawing. */}
               <div data-fade className="absolute inset-0">
-                {i === 0 ? !markGone && <Mark /> : !webgl && <Drawing id={chapter.id} />}
+                {i === 0 ? !(markGone && webgl) && <Mark /> : !webgl && <Drawing id={chapter.id} />}
               </div>
               <Caption chapter={chapter} first={i === 0} inScene={inScene} />
             </div>

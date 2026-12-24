@@ -1,9 +1,10 @@
-import { RELEASES_URL, REPO_URL } from "./chapters";
-import { EXTRAS, FAQ, FEATURES, STEPS } from "./content";
+import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
+import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
 
 const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
 const SUBTITLE = "text-xl leading-tight font-semibold tracking-[-0.02em]";
+const LINK = "underline decoration-current/40 underline-offset-4 hover:decoration-current";
 const BODY = "mt-3 max-w-[46ch] font-mono text-[0.9375rem] leading-relaxed text-pretty opacity-80";
 
 /** The plain page under the story: what the app does, how, the common questions, and the download once more. */
@@ -76,7 +77,7 @@ export function Details() {
           Get RIPDPI
         </h2>
         <a
-          href={RELEASES_URL}
+          href={APK_URL}
           className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
         >
           Download for Android
@@ -84,6 +85,26 @@ export function Details() {
             ↓
           </span>
         </a>
+        <p className="flex flex-wrap gap-x-8 gap-y-3 font-mono text-sm">
+          <a href={UNIVERSAL_APK_URL} className={LINK}>
+            Universal build
+          </a>
+          <a href={CHECKSUMS_URL} className={LINK}>
+            SHA256SUMS
+          </a>
+          <a href={RELEASES_URL} className={LINK}>
+            All builds
+          </a>
+        </p>
+        <ol className="mt-4 grid gap-10 md:grid-cols-3">
+          {INSTALL.map((s, i) => (
+            <li key={s.title}>
+              <span className="font-mono text-sm text-signal-night tabular-nums">0{i + 1}</span>
+              <h3 className={`mt-3 ${SUBTITLE}`}>{s.title}</h3>
+              <p className={BODY}>{s.text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <footer className="mx-auto flex w-full max-w-(--content-max) flex-wrap gap-x-8 gap-y-3 border-t border-current/15 px-(--gutter) py-8 font-mono text-sm">

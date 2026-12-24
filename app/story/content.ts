@@ -36,6 +36,13 @@ export const STEPS = [
   { title: "Relay, if you need one", text: "It can connect through relay servers you control. Our own relays are invite-only." },
 ] as const;
 
+// From the install skill (app/agents/install-ripdpi.md).
+export const INSTALL = [
+  { title: "Download", text: "The arm64 build is for almost all phones from 2017 on. If it does not install, use the universal build." },
+  { title: "Check it, if you like", text: "Compare the SHA-256 hash of the APK with its line in the SHA256SUMS file of the release. Do not install it if they differ." },
+  { title: "Allow the install", text: "Open the APK. When Android asks, allow your browser or file manager to install unknown apps." },
+] as const;
+
 export const FAQ = [
   {
     q: "Does RIPDPI need root?",

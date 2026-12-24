@@ -444,6 +444,15 @@ export function Mist() {
       // Draw thrice so the band tiles across its left and right edges.
       for (const dx of [-512, 0, 512]) g.fillRect(x - r + dx, y - r, 2 * r, 2 * r);
     }
+    // The puffs are larger than the band, so it fades to clear at its top and foot; a cut there shows as a line.
+    const fade = g.createLinearGradient(0, 0, 0, 128);
+    fade.addColorStop(0, "rgba(255,255,255,0)");
+    fade.addColorStop(0.4, "rgba(255,255,255,1)");
+    fade.addColorStop(0.6, "rgba(255,255,255,1)");
+    fade.addColorStop(1, "rgba(255,255,255,0)");
+    g.globalCompositeOperation = "destination-in";
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 512, 128);
     const t = new THREE.CanvasTexture(canvas);
     t.wrapS = THREE.RepeatWrapping;
     return t;
