@@ -1,6 +1,15 @@
 import { CHAPTERS } from "~/story/chapters";
 
 /**
+ * A place for a caption that is clear of the props, relative to the chapter's station: left of the edge at `leftOf`
+ * (x, z), above the top at `above` (y, z), or both. `z` is how near the viewer that edge stands.
+ */
+export interface Clear {
+  leftOf?: readonly [x: number, z: number];
+  above?: readonly [y: number, z: number];
+}
+
+/**
  * Where the camera stands for each chapter, relative to the chapter's station: low, close, looking up a little, so
  * the props stand against the lighter sky at the horizon. `z` is the distance on a landscape screen; portrait
  * screens back off from it.
@@ -13,8 +22,8 @@ export interface Shot {
   lookY: number;
   /** Height of the caption above the look point, as a share of the frame height. */
   caption?: number;
-  /** The widest the caption may run, as a share of the frame width, so it wraps before it reaches the props. */
-  captionWidth?: number;
+  /** The places for the caption that are clear of the props. It takes the one that lets it be largest. */
+  clear?: readonly Clear[];
 }
 
 const SHOTS: Record<string, Shot> = {
@@ -30,21 +39,23 @@ const SHOTS: Record<string, Shot> = {
 };
 
 /**
- * What a landscape screen changes: there the caption stands beside the props, not above them, so each shot keeps the
- * sky at the caption's place clear of the fixed props (the stone, the wall, the gantry's board).
+ * What a landscape screen changes: there the caption stands beside the props, not above them, so each shot names the
+ * props next to the sky at the caption's place (the stone, the wall, the gantry's board, a ghost that goes by).
  */
 const WIDE: Record<string, Partial<Shot>> = {
-  rip: { caption: 0.4 },
-  wall: { captionWidth: 0.33 },
-  checkpoint: { x: -2, lookX: -2.6, captionWidth: 0.32 },
-  // On two lines the words end before the moon, and the ghost stands right of the second.
-  trouble: { captionWidth: 0.45 },
+  // Over the stone; on a short screen, where the header leaves no room there, on two lines beside it.
+  rip: { caption: 0.4, clear: [{ above: [6.5, 0.6] }, { leftOf: [-2.85, 0.6] }] },
+  wall: { clear: [{ leftOf: [-0.1, 0] }] },
+  // Left of the board, and over the name that the ghost carries. The shot looks up, so there is sky for the words.
+  checkpoint: { x: -2, lookX: -2.6, lookY: 4.3, clear: [{ leftOf: [-3.5, -0.4], above: [5.05, 1.5] }] },
+  // Over the ghost that walks the line, and the shot looks up here too.
+  trouble: { lookY: 4.7, clear: [{ above: [5.9, 0.8] }] },
   // The ghost that taps stands left of the device, nearer the camera: the shot turns left to keep all of it.
-  connect: { x: -1.2, lookX: -0.7, caption: 0.32 },
-  // On one line these two run into the moon, so they take two.
-  barrier: { captionWidth: 0.6 },
-  relay: { captionWidth: 0.6 },
-  night: { caption: 0.31 },
+  connect: { x: -1.2, lookX: -0.7, caption: 0.32, clear: [{ leftOf: [0.3, 0], above: [5.8, 0.3] }] },
+  // Over the numbers of the gates.
+  barrier: { clear: [{ above: [4.8, 0] }] },
+  // Over the stone, or left of it.
+  night: { caption: 0.31, clear: [{ above: [6.6, -1] }, { leftOf: [2.2, -1.5] }] },
   // The download button stands at the foot of the frame on the left: the stone and the ghost keep to the right of it.
   get: { x: -3.5, lookX: -3.5, z: 22.5 },
 };
@@ -55,7 +66,7 @@ const WIDE: Record<string, Partial<Shot>> = {
  */
 const TALL: Record<string, Partial<Shot>> = {
   // The shot turns left and up, and the caption takes three short lines: the moon and the scanner stand right of it.
-  wall: { x: 0.4, lookX: -0.4, lookY: 5, caption: 0.33, captionWidth: 0.66 },
+  wall: { x: 0.4, lookX: -0.4, lookY: 5, caption: 0.33, clear: [{ leftOf: [0, 0] }] },
   // The caption comes down from the moon's place to stand just over the board.
   checkpoint: { x: -0.1, lookX: -0.7, caption: 0.3 },
   trouble: { x: -2, lookX: -1 },
@@ -73,7 +84,8 @@ const TALL: Record<string, Partial<Shot>> = {
 export function shotAt(i: number, aspect: number): Shot {
   const c = CHAPTERS[Math.min(CHAPTERS.length - 1, Math.max(0, i))]!;
   const s = { ...SHOTS[c.id]!, ...(aspect > 1 ? WIDE : TALL)[c.id] };
-  return { ...s, x: c.station + s.x, lookX: c.station + s.lookX };
+  const clear = s.clear?.map(({ leftOf, above }) => ({ leftOf: leftOf && ([c.station + leftOf[0], leftOf[1]] as const), above }));
+  return { ...s, x: c.station + s.x, lookX: c.station + s.lookX, clear };
 }
 
 /**
