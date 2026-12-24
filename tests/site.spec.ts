@@ -96,6 +96,23 @@ test("quick key presses add up, and the address names the chapter", async ({ pag
   await expect(page).toHaveURL(/#trouble$/);
 });
 
+test("the page under the story is one more stop for the keys", async ({ page }) => {
+  await openWithoutScene(page, "/#get");
+  await expect(page.locator("[data-rail]").nth(8)).toHaveAttribute("aria-current", "true");
+  const top = () => page.locator("[data-details]").evaluate((el) => Math.abs(el.getBoundingClientRect().top));
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(top).toBeLessThan(2);
+  // From there the keys scroll the plain page, and at its top they lead back to the last chapter.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(top).toBeGreaterThan(10);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(top).toBeLessThan(2);
+  await page.keyboard.press("ArrowUp");
+  await expect(page).toHaveURL(/#get$/);
+  await expect.poll(top).toBeGreaterThan(400);
+  await expect(page.locator("#get").getByRole("link", { name: "Download for Android" })).toBeVisible();
+});
+
 test("a shared chapter address opens its chapter", async ({ page }) => {
   await openWithoutScene(page, "/#relay");
   await expect(page.locator("[data-rail]").nth(6)).toHaveAttribute("aria-current", "true");

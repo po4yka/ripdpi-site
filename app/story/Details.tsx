@@ -1,4 +1,5 @@
 import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
+import { Threshold } from "./Drawings";
 import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
 
 // The scroll margin and the padding keep a heading that a link jumps to clear of the fixed header, which is 80 px high.
@@ -12,7 +13,8 @@ const BODY = "mt-3 max-w-[46ch] font-mono text-[0.9375rem] leading-relaxed text-
 /** The plain page under the story: what the app does, how, the common questions, and the download once more. */
 export function Details() {
   return (
-    <div data-details className="relative bg-night text-night-light">
+    <div data-details className="relative bg-night text-night-light [&>section:first-of-type]:border-t-0">
+      <Threshold />
       <section id="features" aria-labelledby="features-title" className={SECTION}>
         <h2 id="features-title" className={TITLE}>
           What it does

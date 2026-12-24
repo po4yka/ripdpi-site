@@ -230,7 +230,12 @@ function FirstFrame({ onReady }: { onReady: () => void }) {
 function DemandBridge() {
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
-    story.invalidate = invalidate;
+    // Three frames: a ghost draws before its station moves it, so it follows in the second, and it leans the way it
+    // went until the third. The plain call sets the count to one, and the other adds two: the count never piles up.
+    story.invalidate = () => {
+      invalidate();
+      invalidate(2);
+    };
     return () => {
       story.invalidate = undefined;
     };

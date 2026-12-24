@@ -337,14 +337,14 @@ export function SealedName() {
   );
 }
 
-/** The lens the ghost takes along the line (TroubleScene.kt): a ring with a faint glass, on a short handle. */
+/** The lens the ghost takes along the line (TroubleScene.kt): a ring with a faint glass, held out at the ghost's side. */
 export function Lens() {
   const palette = usePalette();
   const { ink } = useMaterials();
   const glass = useMemo(() => glassMaterial(palette.paper, 0.03, 0.34), [palette]);
   useEffect(() => () => glass.dispose(), [glass]);
   return (
-    <group position={[-1.6, -1.2, 0.3]}>
+    <group position={[-2.2, 1, 0.3]}>
       <mesh material={ink}>
         <torusGeometry args={[0.9, 0.07, 12, 64]} />
       </mesh>
@@ -352,7 +352,7 @@ export function Lens() {
       <mesh material={glass} scale={[0.88, 0.88, 0.3]} userData={{ noShadow: true }}>
         <sphereGeometry args={[1, 48, 24]} />
       </mesh>
-      <mesh position={[0.9, 0.9, 0]} rotation-z={-Math.PI / 4} material={ink}>
+      <mesh position={[1.17, -0.46, 0]} rotation-z={1.2} material={ink}>
         <cylinderGeometry args={[0.07, 0.07, 0.75, 8]} />
       </mesh>
     </group>

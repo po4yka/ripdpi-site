@@ -54,6 +54,8 @@ const WIDE: Record<string, Partial<Shot>> = {
   connect: { x: -1.2, lookX: -0.7, caption: 0.32, clear: [{ leftOf: [0.3, 0], above: [5.8, 0.3] }] },
   // Over the numbers of the gates.
   barrier: { clear: [{ above: [4.8, 0] }] },
+  // Turned left, to keep all of the ghost that watches beside the device.
+  relay: { x: -0.8, lookX: -0.4 },
   // Over the stone, or left of it.
   night: { caption: 0.31, clear: [{ above: [6.6, -1] }, { leftOf: [2.2, -1.5] }] },
   // The download button stands at the foot of the frame on the left: the stone and the ghost keep to the right of it.
@@ -68,16 +70,19 @@ const TALL: Record<string, Partial<Shot>> = {
   // The shot turns left and up, and the caption takes three short lines: the moon and the scanner stand right of it.
   wall: { x: 0.4, lookX: -0.4, lookY: 5, caption: 0.33, clear: [{ leftOf: [0, 0] }] },
   // The caption comes down from the moon's place to stand just over the board.
-  checkpoint: { x: -0.1, lookX: -0.7, caption: 0.3 },
-  trouble: { x: -2, lookX: -1 },
+  // Far enough back for the whole board, which stands left of the middle: the rail runs down the right edge.
+  checkpoint: { x: 1, lookX: 0.35, z: 17.2, caption: 0.27 },
+  // The lamps up to the break, and the ghost that ends its walk beside it.
+  trouble: { x: 0.9, lookX: 1.5 },
   // The phone, the arc and the wall: the tap and what it opens.
   connect: { x: -2, lookX: -1.5 },
   // The three barriers, and not the globe after them.
   barrier: { lookX: 0, z: 17 },
-  // The crate and the device: the delivery, and not the ghost that watches it.
-  relay: { x: -1.1, lookX: -1.1, z: 16 },
+  // The device, the relay and the globe, which stand closer together here (see `RelayStation`).
+  relay: { x: 0.3, lookX: 0.65, z: 20 },
   night: { x: 0.5, lookX: 1.5, z: 17 },
-  get: { x: 1.2, lookX: 1.2 },
+  // Low, so the ghost stands over the download button and not behind it.
+  get: { x: 1.2, lookX: 1.2, y: 1.2, lookY: 4.2 },
 };
 
 /** The shot of chapter `i` on a screen of this aspect, in world coordinates. */

@@ -72,19 +72,19 @@ export function meta() {
 function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean; inScene: boolean }) {
   const Heading = first ? "h1" : "h2";
   return (
-    // On a narrow screen the note runs under the scroll cue in the middle, so its foot keeps clear of the cue.
-    <div className="relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] max-md:pb-[max(7vh,5rem)]">
+    // On a narrow screen the first note runs under the scroll cue in the middle, so its foot keeps clear of the cue.
+    <div className={`relative mx-auto flex h-full w-full max-w-(--content-max) flex-col px-(--gutter) pt-[16vh] pb-[7vh] ${first ? "max-md:pb-[max(7vh,5rem)]" : ""}`}>
       <Heading
         {...(inScene ? {} : { "data-fade": "" })}
         className={
-          inScene ? "sr-only" : "text-[clamp(3.25rem,11vw,10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
+          inScene ? "sr-only" : "text-[clamp(3.25rem,min(11vw,17vh),10.5rem)] leading-[0.92] font-semibold tracking-[-0.045em] text-balance"
         }
       >
         {chapter.caption}
       </Heading>
       <div data-fade className="mt-auto flex flex-col items-start gap-6">
         {chapter.note && (
-          <p className="max-w-[34ch] border-l border-current/35 pl-4 font-mono text-[clamp(0.9375rem,1.25vw,1.125rem)] leading-relaxed text-pretty">
+          <p className="night-plate max-w-[34ch] border-l border-current/35 pl-4 font-mono text-[clamp(0.9375rem,1.25vw,1.125rem)] leading-relaxed text-pretty">
             {chapter.note}
           </p>
         )}
@@ -93,21 +93,21 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
           <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
             <a
               href={APK_URL}
-              className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
+              className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base whitespace-nowrap max-[359px]:gap-3 max-[359px]:py-4 max-[359px]:pr-4 max-[359px]:pl-5 max-[359px]:text-sm font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
             >
               Download for Android
               <span aria-hidden="true" className="transition-transform duration-(--duration-quick) group-hover/cta:translate-y-0.5">
                 ↓
               </span>
             </a>
-            <p className="font-mono text-sm leading-relaxed opacity-80">
+            <p className="night-plate font-mono text-sm leading-relaxed text-night-light/80 max-[359px]:mr-8 max-[359px]:text-xs [@media(max-height:500px)]:max-w-[36ch]">
               For arm64 phones, almost all since 2017 ·{" "}
-              <a href={RELEASES_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+              <a href={RELEASES_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 other builds
               </a>
               <br />
               Android 8.1+ · AGPL-3.0 ·{" "}
-              <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
+              <a href={REPO_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
               </a>
             </p>
@@ -186,22 +186,39 @@ export default function Home() {
         },
       });
 
+      // The reader's scroll draws the cable of the graveyard's gate, from the story into the plain page.
+      const cable = root.current!.querySelector<SVGPathElement>("[data-cable]");
+      if (cable && !reduced) {
+        // On a narrow screen most of the cable lies left of the frame: that part is there from the start.
+        const box = cable.getBoundingClientRect();
+        gsap.fromTo(
+          cable,
+          { strokeDasharray: 1, strokeDashoffset: 1 - Math.max(0, -box.left) / box.width },
+          { strokeDashoffset: 0, ease: "none", scrollTrigger: { trigger: ".threshold", start: "top bottom", end: "top 45%", scrub: true } },
+        );
+      }
+
       // To a chapter: just past its start, where its words are in and its scene has all its play ahead.
       // While a smooth scroll runs, `goal` is where it ends, so quick key presses add up; the reader's own scroll
       // drops it.
+      // The page under the story is the last stop, one after the last chapter.
+      const DETAILS = CHAPTERS.length;
+      const details = root.current!.querySelector<HTMLElement>("[data-details]")!;
+      const detailsTop = () => Math.round(details.getBoundingClientRect().top + window.scrollY);
       let goal: { chapter: number; top: number } | null = null;
       const dropGoal = () => void (goal = null);
       // The address names the chapter, so it can be shared. Replaced, not pushed: Back must leave the page.
       const name = (i: number) =>
-        history.replaceState(history.state, "", i ? `#${CHAPTERS[i]!.id}` : location.pathname + location.search);
+        history.replaceState(history.state, "", i ? `#${i === DETAILS ? "features" : CHAPTERS[i]!.id}` : location.pathname + location.search);
       const onScrollEnd = () => {
         if (goal && Math.abs(window.scrollY - goal.top) < 2) goal = null;
         // An address that names a chapter follows the reader's own scroll too.
         const named = CHAPTERS.findIndex((chapter) => `#${chapter.id}` === location.hash);
-        if (!goal && named >= 0 && named !== current) name(current);
+        const left = location.hash === "#features" && window.scrollY <= trigger.end;
+        if (!goal && (left || (named >= 0 && named !== current))) name(current);
       };
       const go = (i: number) => {
-        const top = trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length;
+        const top = i === DETAILS ? detailsTop() : trigger.start + ((trigger.end - trigger.start) * (i ? i + 0.12 : 0)) / CHAPTERS.length;
         goal = { chapter: i, top };
         window.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
         name(i);
@@ -214,14 +231,21 @@ export default function Home() {
       const onKey = (e: KeyboardEvent) => {
         if (e.defaultPrevented) return;
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return dropGoal();
-        // Under the story the page is plain, and the keys scroll it as usual.
-        if (window.scrollY > trigger.end) return;
+        // Not every browser tells the end of a scroll, so a goal that is reached goes here too.
+        if (goal && Math.abs(window.scrollY - goal.top) < 2) goal = null;
+        const top = detailsTop();
+        // Past the top of the plain page the keys scroll it as usual.
+        if (window.scrollY > top + 2) return;
         const step = e.key === "ArrowDown" || e.key === "PageDown" ? 1 : e.key === "ArrowUp" || e.key === "PageUp" ? -1 : 0;
-        const to = (goal?.chapter ?? current) + step;
+        // Between the last chapter and the plain page, a step goes to the one that lies that way.
+        const under = window.scrollY > (step < 0 ? trigger.end + 2 : top - 2);
+        const to = (goal?.chapter ?? (under ? DETAILS : current)) + step;
         if (!step) return dropGoal();
         // A key held down goes one chapter at a time, not through all of them at once.
         if (e.repeat && goal) return e.preventDefault();
-        if (to < 0 || to >= CHAPTERS.length) return;
+        // From the top of the plain page down, the keys are the browser's own again.
+        if (to > DETAILS && goal) return e.preventDefault();
+        if (to < 0 || to > DETAILS) return;
         e.preventDefault();
         go(to);
       };
@@ -230,12 +254,14 @@ export default function Home() {
       window.addEventListener("scrollend", onScrollEnd);
       window.addEventListener("wheel", dropGoal, { passive: true });
       window.addEventListener("pointerdown", dropGoal);
+      window.addEventListener("resize", dropGoal);
       return () => {
         rail.forEach((a) => a.removeEventListener("click", onRail));
         window.removeEventListener("keydown", onKey);
         window.removeEventListener("scrollend", onScrollEnd);
         window.removeEventListener("wheel", dropGoal);
         window.removeEventListener("pointerdown", dropGoal);
+        window.removeEventListener("resize", dropGoal);
       };
     },
     { scope: root, dependencies: [reduced, inScene], revertOnUpdate: true },
@@ -254,7 +280,7 @@ export default function Home() {
         loops.current.push(gsap.to(el, { ...loop, y: -5, duration: 1.7, delay: gsap.utils.random(0, 3) }));
       });
       select("[data-sweep]").forEach((el) => {
-        loops.current.push(gsap.fromTo(el, { rotation: -8, svgOrigin: "214 62" }, { ...loop, rotation: 10, svgOrigin: "214 62", duration: 2.4 }));
+        loops.current.push(gsap.fromTo(el, { rotation: -8, svgOrigin: "214 82" }, { ...loop, rotation: 10, svgOrigin: "214 82", duration: 2.4 }));
       });
     },
     { scope: root, dependencies: [reduced, webgl], revertOnUpdate: true },
@@ -384,8 +410,9 @@ export default function Home() {
             </Suspense>
           </SceneBoundary>
         )}
-        {/* The foot of the frame goes back into the night, so the notes read over the grass. */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[32vh] bg-linear-to-t from-night/80 to-transparent" />
+        {/* The foot of the frame goes back into the night, so the notes read over the grass, and the scene has no
+            edge where the plain page takes over from it. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[32vh] bg-linear-to-t from-night via-night/60 via-35% to-transparent" />
       </div>
 
       {/* The sections give the story its scroll length. In the browser their words sit in one fixed frame and
