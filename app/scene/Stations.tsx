@@ -28,6 +28,7 @@ import {
   type LampLight,
 } from "./Props";
 import { GHOST_AT } from "./outline";
+import { GhostRequest, LostRequest, PlainRequest, REQUEST, tunnelRide, useRequestLine, wallBeat } from "./Request";
 import { HOLES, ride, TUBE_R, TUNNEL, TUNNEL_LENGTH, WALL } from "./ride";
 import { Tree } from "./Scenery";
 import { cord, merged } from "./shapes";
@@ -174,6 +175,7 @@ export function WallStation() {
   const wasStopped = useRef([true, true]);
   // A packet stops with its face just short of the bricks, after a whole number of quarter turns.
   const stopX = wallX - 1.18 - SIDE / 2;
+  const requestX = wallX - 1.18 - REQUEST_SIDE / 2;
   const loop = useMemo(() => {
     const pts: [number, number, number][] = [];
     for (let i = 0; i <= 48; i++) {
@@ -185,11 +187,15 @@ export function WallStation() {
 
   const scanner = useMemo(() => new THREE.Vector3(wallX - 0.7, 7.72, 1.5), [wallX]);
   const aim = useMemo(() => new THREE.Vector2(), []);
+  const request = useRequestLine();
 
   useFrame((frame, delta) => {
     const t = time.current;
-    // The scanner follows a packet up to the wall, reads it there, and sweeps back to the next one.
-    let turn = beam.current.rotation.z;
+    // The wall belongs to the one request that the story follows until that has died there; then the rest goes on.
+    const { lock, clear } = wallBeat(request());
+    // The scanner follows a packet up to the wall, reads it there, and sweeps back to the next one. Before the request
+    // comes there is none, so it sweeps the ground.
+    let turn = clear > 0.5 ? beam.current.rotation.z : -0.35 + Math.sin(t * 1.4) * 0.22;
     packets.current.forEach((pk, i) => {
       const shell = shells.current[i];
       if (!pk || !shell) return;
@@ -205,7 +211,7 @@ export function WallStation() {
       // is clear of the line of text at the foot of the frame, which must not stand on a light packet. The hit swells it
       // for a moment, by less than the gap to the bricks.
       const hit = 1 + 0.11 * smoothstep(0.42, 0.44, u) * (1 - smoothstep(0.44, 0.5, u));
-      const size = hit * smoothstep(0, 0.05, u) * mix(0.45, 1, smoothstep(0.2, 0.6, run)) * (1 - smoothstep(0.72, 0.79, u));
+      const size = hit * smoothstep(0, 0.05, u) * mix(0.45, 1, smoothstep(0.2, 0.6, run)) * (1 - smoothstep(0.72, 0.79, u)) * clear;
       pk.scale.setScalar(size);
       pk.position.set(x, BELT_Y + size * (SIDE / Math.SQRT2) * Math.sin(tip + Math.PI / 4), z);
       // Only the shell rolls: the name in it stays upright, so it can be read on the way.
@@ -216,9 +222,9 @@ export function WallStation() {
       const caught = smoothstep(0.93, 1, run);
       if (m) m.color.copy(palette.paper).lerp(palette.danger, caught);
       if (m) m.emissive.copy(palette.paper).multiplyScalar(0.2).lerp(palette.danger, caught).multiplyScalar(mix(1, 0.45, caught));
-      if (stopped && !wasStopped.current[i]) burst(SPOT.set(x + SIDE / 2, BELT_Y + SIDE / 2, z), palette.dangerGlow, 9, { speed: 3.4, size: 0.13, gravity: 4, span: 0.8 });
+      if (stopped && !wasStopped.current[i] && clear > 0.5) burst(SPOT.set(x + SIDE / 2, BELT_Y + SIDE / 2, z), palette.dangerGlow, 9, { speed: 3.4, size: 0.13, gravity: 4, span: 0.8 });
       wasStopped.current[i] = stopped;
-      if (u >= 0.23 && u < 0.73) turn = Math.atan2(x - scanner.x, scanner.y - BELT_Y - SIDE / 2);
+      if (u >= 0.23 && u < 0.73 && clear > 0.5) turn = Math.atan2(x - scanner.x, scanner.y - BELT_Y - SIDE / 2);
     });
     // The reader's pointer takes the scanner over while it moves. A scene that stands still gives it back, so the
     // picture that stays is the one that reads a packet, and has no frames to turn over: there the beam is set.
@@ -227,13 +233,17 @@ export function WallStation() {
       toPointer(frame, scanner, aim);
       turn = THREE.MathUtils.clamp(Math.atan2(aim.x, -aim.y), -1.2, 0.3);
     }
-    turn = running ? THREE.MathUtils.damp(beam.current.rotation.z, turn, 6, delta) : turn;
+    // The scanner snaps to the request and holds it, whatever the pointer does, in a narrower beam.
+    turn = mix(turn, Math.atan2(requestX - scanner.x, scanner.y - REQUEST_SIDE / 2), lock);
+    turn = running ? THREE.MathUtils.damp(beam.current.rotation.z, turn, 6 + lock * 10, delta) : turn;
     beam.current.rotation.z = turn;
-    // The beam is as long as it takes to reach the belt at its angle, or the ground past the end of the belt.
+    // The beam is as long as it takes to reach the belt at its angle, or the ground past the end of the belt. The request
+    // stands on the ground in front of the belt.
     const pastBelt = scanner.x + Math.tan(turn) * (scanner.y - BELT_Y) < wallX - 1.12 - BELT_L;
-    const length = (scanner.y - (pastBelt ? 0 : BELT_Y)) / Math.cos(turn);
-    cone.current.scale.y = length / BEAM;
-    aimBeam(scanner, SPOT.set(Math.sin(turn), -Math.cos(turn), 0), Math.atan(BEAM_R / length), frame.camera.position);
+    const length = (scanner.y - (pastBelt ? 0 : BELT_Y * (1 - lock))) / Math.cos(turn);
+    const narrow = 1 - 0.45 * lock;
+    cone.current.scale.set(narrow, length / BEAM, narrow);
+    aimBeam(scanner, SPOT.set(Math.sin(turn), -Math.cos(turn), 0), Math.atan((BEAM_R * narrow) / length), frame.camera.position);
     riders.forEach((r, i) => {
       // In step with the packets: a ghost goes through the beam while the packet under it is read.
       const u = (t * PACE + 0.902 + i * 0.5) % 1;
@@ -243,7 +253,7 @@ export function WallStation() {
       r.current.phase = inside;
       r.current.lag = 0.8;
       // It comes out of the apps by a fade, and goes into the globe.
-      r.current.fade = smoothstep(0, 0.08, u) * (1 - smoothstep(0.93, 1, u));
+      r.current.fade = smoothstep(0, 0.08, u) * (1 - smoothstep(0.93, 1, u)) * clear;
     });
   });
 
@@ -306,6 +316,7 @@ export function WallStation() {
       {riders.map((r, i) => (
         <Ghost key={i} state={r} id={10 + i} small scanned />
       ))}
+      <PlainRequest stopX={requestX} wallX={wallX} side={REQUEST_SIDE} />
       <Globe x={x0 + 7.5} />
     </group>
   );
@@ -318,13 +329,14 @@ const BEAM_R = 1.5;
 /** The side of a plain packet, and the quarter turns it rolls before the wall. The name in it must read on a phone. */
 const SIDE = 1.3;
 const TURNS = 4;
+/** The side of the request that the story follows: it rolls on the ground, in front of the belt. */
+const REQUEST_SIDE = 0.8;
 /** The top of the belt that the packets roll on, and its length. */
 const BELT_Y = 0.95;
 const BELT_L = TURNS * SIDE + SIDE + 0.5;
 /** The rounds in a second that a packet and a ghost make at the wall. */
 const PACE = 0.15;
 
-const NAME = "EXAMPLE.ORG";
 const NOISE = "#%&*@!?$#%&";
 /** How far to the left of the ghost of the Trouble scene its lens is, in world units (see `Lens`). */
 const LENS_DX = 1.54;
@@ -351,7 +363,7 @@ export function CheckpointStation() {
   const shaft = useRef<THREE.Mesh>(null!);
   const mark = useRef<THREE.MeshBasicMaterial>(null!);
   const stampLight = useRef<THREE.PointLight>(null!);
-  const board = useRef(NAME);
+  const board = useRef(REQUEST);
   const struck = useRef(Infinity);
   // What the stamp prints (CheckpointScene.kt): a frame, a ring and a stroke across it. Drawn in greys: the
   // material reads it as its alpha.
@@ -401,7 +413,7 @@ export function CheckpointStation() {
     stampLight.current.intensity = 4 + down * 30;
     // Under the gantry the name is noise: the board shows what the censor reads.
     const under = Math.abs(g.position.x - x0) < 2.6;
-    board.current = under ? NOISE : NAME;
+    board.current = under ? NOISE : REQUEST;
   });
 
   return (
@@ -477,6 +489,7 @@ export function TroubleStation() {
   const gapGlow = useRef<THREE.MeshBasicMaterial>(null!);
   const glowMap = useMemo(() => radialTexture(), []);
   useEffect(() => () => glowMap.dispose(), [glowMap]);
+  const found = useRef(0);
   const cables = useMemo(() => {
     const sag = (a: number, b: number, broken: 0 | 1 | 2) => {
       const pts: THREE.Vector3[] = [];
@@ -524,12 +537,12 @@ export function TroubleStation() {
     // The ghost holds the lens at its left side: the walk puts the lens on each lamp in turn and ends on the gap.
     const lensX = mix(posts[0]! - 1.6, gapX, walk);
     const gx = lensX + LENS_DX;
-    const found = smoothstep(gapX - 0.6, gapX - 0.05, lensX);
-    const tested = (i: number) => (i < BREAK ? smoothstep(posts[i]! - 0.9, posts[i]! - 0.1, lensX) : i === BREAK ? found : 0);
+    found.current = smoothstep(gapX - 0.6, gapX - 0.05, lensX);
+    const tested = (i: number) => (i < BREAK ? smoothstep(posts[i]! - 0.9, posts[i]! - 0.1, lensX) : i === BREAK ? found.current : 0);
     // The strongest red of the frame is the gap, and it stands out a little before the ghost gets there.
     const beatRed = 1 + 0.15 * Math.sin(time.current * 3);
-    torn.current.color.copy(palette.danger).lerp(palette.dangerGlow, found);
-    gapGlow.current.opacity = (0.2 + 0.6 * found) * beatRed;
+    torn.current.color.copy(palette.danger).lerp(palette.dangerGlow, found.current);
+    gapGlow.current.opacity = (0.2 + 0.6 * found.current) * beatRed;
     lamps.current.forEach((lamp, i) => {
       if (!lamp) return;
       let on = tested(i);
@@ -546,7 +559,7 @@ export function TroubleStation() {
     // Under the lamp, clear of the ghost that floats over it: any nearer and its hem burns out.
     signalLight.current.position.set(posts[last]!, 2, 0.9);
     signalLight.current.intensity = 11 * tested(0);
-    dangerLight.current.intensity = 6 + 42 * found;
+    dangerLight.current.intensity = 6 + 42 * found.current;
     const g = ghost.current;
     // It leans the way it goes: forward as the reader scrolls on, back as the reader scrolls back, not at all at rest.
     const step = gx - g.position.x;
@@ -575,6 +588,7 @@ export function TroubleStation() {
           <meshBasicMaterial color={palette.danger} transparent opacity={0.6} />
         </mesh>
       </Phone>
+      <LostRequest x={gapX} side={REQUEST_SIDE} found={found} />
       <mesh geometry={cables.live}>
         <meshStandardMaterial color={palette.signal} emissive={palette.signal} emissiveIntensity={0.75} roughness={0.5} />
       </mesh>
@@ -633,9 +647,11 @@ export function ConnectStation() {
   const tapped = useRef(-Infinity);
   // Under reduced motion the scene's time stands still, so a tap would leave its spark hanging.
   const animate = useThree((s) => s.frameloop === "always");
+  const request = useRequestLine();
 
   useFrame(() => {
     const p = local(chapter.current, at("connect"));
+    const named = tunnelRide(request());
     const pressed = smoothstep(0.08, 0.16, p);
     const grown = smoothstep(0.16, 0.5, p);
     // A tap on the device lights its button and sends one bright packet as far as the tunnel has grown.
@@ -666,6 +682,8 @@ export function ConnectStation() {
       const s = r.current;
       // A rider comes out of the device and goes into the globe by a fade, and rides only the tunnel that is there.
       s.fade = smoothstep(0, 0.1, u) * (1 - smoothstep(0.9, 1, u)) * (lead ? 1 : smoothstep(u, u + 0.06, grown)) * Math.abs(ride.on * 2 - 1);
+      // The request with the name goes first, alone; the others follow when it is through, or lead the camera on the ride.
+      if (!lead) s.fade *= smoothstep(0.87, 0.9, named);
       const pt = curve.getPointAt(u, SPOT);
       const cart = carts.current[i]!;
       s.scale = lead ? LEADER : RIDER;
@@ -740,6 +758,7 @@ export function ConnectStation() {
           <Ghost state={r} id={20 + i} small />
         </group>
       ))}
+      <GhostRequest curve={curve} wallX={wallX} />
       <Ghost state={presser} id={5} />
       <Globe x={x0 + 7.4} />
     </group>

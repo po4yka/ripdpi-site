@@ -319,6 +319,8 @@ function DemandBridge() {
       invalidate();
       invalidate(2);
     };
+    // The first ones settle a scene that was paused on the move.
+    story.invalidate();
     return () => {
       story.invalidate = undefined;
     };
