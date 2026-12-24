@@ -90,6 +90,21 @@ test("the plate describes the file that its own button downloads", async ({ page
   await expect(plate.getByRole("link", { name: `Source at ${release.tag}` })).toHaveAttribute("href", new RegExp(`/tree/${release.tag}$`));
 });
 
+test("the page names only the licence of the file that it links to", async ({ page }) => {
+  await open(page);
+  const footer = page.locator("footer");
+  const data = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!);
+  const app = data["@graph"][0];
+  expect(app.downloadUrl).toBe(release?.apkUrl ?? LATEST);
+  if (release) {
+    expect(app.license).toBe(`https://github.com/po4yka/RIPDPI/blob/${release.tag}/LICENSE`);
+    if (release.license) await expect(footer).toContainText(`${release.tag} under ${release.license}`);
+  } else {
+    expect(app.license).toBeUndefined();
+    await expect(footer).not.toContainText(/AGPL|BSD/);
+  }
+});
+
 test.describe("the copy button", () => {
   test.skip(!release, "This build has no release facts");
 

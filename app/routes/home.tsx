@@ -45,9 +45,11 @@ export function meta() {
             image: `${SITE}/og.jpg`,
             operatingSystem: "Android 8.1+",
             applicationCategory: "UtilitiesApplication",
-            downloadUrl: APK_URL,
+            downloadUrl: DOWNLOAD_URL,
+            softwareVersion: RELEASE?.tag,
             sameAs: REPO_URL,
-            license: "https://www.gnu.org/licenses/agpl-3.0.html",
+            // Of the file above. Without release facts the page names no licence for it.
+            license: RELEASE ? `${REPO_URL}/blob/${RELEASE.tag}/LICENSE` : undefined,
             isAccessibleForFree: true,
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             author: { "@type": "Person", name: "po4yka", url: "https://github.com/po4yka" },
@@ -110,7 +112,7 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
                 other builds
               </a>
               <br />
-              Android 8.1+ · {RELEASE ? RELEASE.license && `${RELEASE.license} · ` : "AGPL-3.0 · "}
+              Android 8.1+ · {RELEASE?.license && `${RELEASE.license} · `}
               <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
               </a>

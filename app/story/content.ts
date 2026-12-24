@@ -75,7 +75,7 @@ export const FAQ = [
   },
   {
     q: "What is the licence?",
-    a: "RIPDPI is dual-licensed: AGPL-3.0-only, or a commercial licence from the author. The source code is on GitHub.",
+    a: "Releases up to v0.2.1 are under BSD-3-Clause. The source code after them is dual-licensed: AGPL-3.0-only, or a commercial licence from the author. It is on GitHub.",
   },
   { q: "Is it stable?", a: "RIPDPI is in active development, and breaking changes are possible." },
   { q: "Can I use your relays?", a: "Our relay service is invite-only." },

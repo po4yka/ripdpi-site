@@ -1,7 +1,7 @@
 import { CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
 import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS, TRUST } from "./content";
 import { PhoneCode, TrustPlate } from "./Release";
-import { DOWNLOAD_URL } from "./release-data";
+import { DOWNLOAD_URL, RELEASE } from "./release-data";
 
 const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
 const TITLE = "text-[clamp(2.25rem,5vw,4.5rem)] leading-[0.95] font-semibold tracking-[-0.04em] text-balance";
@@ -132,7 +132,7 @@ export function Details() {
 export function Footer() {
   return (
       <footer className="relative mx-auto flex w-full max-w-(--content-max) flex-wrap items-center gap-x-8 border-t border-current/15 px-(--gutter) py-8 font-mono text-sm">
-        <span className="opacity-70">RIPDPI · Android 8.1+ · AGPL-3.0</span>
+        <span className="opacity-70">{["RIPDPI", "Android 8.1+", RELEASE?.license && `${RELEASE.tag} under ${RELEASE.license}`].filter(Boolean).join(" · ")}</span>
         <a href={REPO_URL} className={LINK}>
           Source code
         </a>
