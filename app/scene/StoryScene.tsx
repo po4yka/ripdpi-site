@@ -25,7 +25,8 @@ import {
   useSceneTime,
 } from "./kit";
 import { Cable, Dust, Fence, Grove, Grass, Ground, Hills, Mist, MOON_DIR, Sky } from "./Scenery";
-import { backOff, shotAt } from "./shots";
+import { blendPose, ride, rideHold, ridePace, ridePose, ridePosition, wantsRide, type Pose } from "./ride";
+import { backOff, FOV, shotAt } from "./shots";
 import {
   BarrierStation,
   CheckpointStation,
@@ -40,14 +41,14 @@ import {
 /** The scene time of the still picture under reduced motion. */
 const STILL = 2.9;
 
-const lerpShot = (c: number, aspect: number) => {
+const lerpShot = (c: number, aspect: number, travel?: number) => {
   const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(c)));
   const a = shotAt(i, aspect);
   const b = shotAt(i + 1, aspect);
   const p = c - i;
   // Hold on the station for most of the chapter, with a slow push in; then travel to the next one.
   // The last chapter has nowhere to go: it keeps its push in to the end of the page.
-  const t = i === CHAPTERS.length - 1 ? 0 : smoothstep(0.6, 1, p);
+  const t = travel ?? (i === CHAPTERS.length - 1 ? 0 : smoothstep(0.6, 1, p));
   const push = 1 - 0.1 * smoothstep(0, 0.6, p) * (1 - t);
   const mix = (k: "x" | "y" | "z" | "lookX" | "lookY") => a[k] + (b[k] - a[k]) * t;
   return { x: mix("x"), y: mix("y"), z: mix("z") * push, lookX: mix("lookX"), lookY: mix("lookY") };
@@ -83,12 +84,23 @@ function peakBloom(bloom: BloomEffect | null): void {
 /** A touch device starts one level down: its first seconds must not stutter while the monitor makes up its mind. */
 const startLevel = () => (window.matchMedia("(pointer: coarse)").matches ? 1 : 0);
 
+const pose = (): Pose => ({ at: new THREE.Vector3(), look: new THREE.Vector3(), fov: FOV });
+
+/** The side-on pose of a shot. A narrow screen backs off and stands higher. */
+function sideOn(shot: ReturnType<typeof lerpShot>, far: number, out: Pose): Pose {
+  out.at.set(shot.x, shot.y + (far - 1) * 1.6, shot.z * far);
+  out.look.set(shot.lookX, shot.lookY + (far - 1) * 0.8, 0);
+  return out;
+}
+
 function Director({
   animate,
+  still,
   focus,
   shadowMap,
 }: {
   animate: boolean;
+  still: boolean;
   focus: { current: DepthOfFieldEffect | null };
   shadowMap: number;
 }) {
@@ -98,7 +110,11 @@ function Director({
   const scene = useThree((s) => s.scene);
   const moon = useRef<THREE.DirectionalLight>(null!);
   const fill = useRef<THREE.DirectionalLight>(null!);
-  const look = useMemo(() => new THREE.Vector3(), []);
+  const poses = useMemo(() => ({ now: pose(), before: pose(), after: pose(), ride: pose(), aim: new THREE.Vector3() }), []);
+  // Whether the camera takes the ride: 1 for a reader who scrolls, 0 for a jump over chapters and under reduced motion.
+  const rides = useRef(1);
+  const riding = useRef(true);
+  const behind = useRef(false);
   const lastPointer = useMemo(() => new THREE.Vector2(), []);
   const started = useRef(false);
   const drift = useRef({ px: 0, py: 0, sway: 0 });
@@ -120,7 +136,21 @@ function Director({
     if (animate) pointer.idle = lastPointer.equals(state.pointer) ? pointer.idle + delta : 0;
     lastPointer.copy(state.pointer);
     const target = chapterPosition(story.progress);
-    chapter.current = animate ? THREE.MathUtils.damp(chapter.current, target, 4, delta) : target;
+    // A pause lets the scene finish the scroll that the reader has made: the ride can be a chapter behind it, and to
+    // drop the rest would be a cut.
+    if (animate) behind.current = true;
+    else if (still || Math.abs(target - chapter.current) < 0.002) behind.current = false;
+    const moves = animate || behind.current;
+    if (moves && !animate) state.invalidate();
+    const dt = animate ? delta : Math.min(delta, 0.05);
+    riding.current = !still && wantsRide(chapter.current, target, riding.current);
+    const wants = riding.current ? 1 : 0;
+    // On the way the choice changes slowly, so the camera goes over from one path to the other without a cut.
+    rides.current = moves && ridePosition(chapter.current) !== null ? THREE.MathUtils.clamp(wants, rides.current - dt, rides.current + dt) : wants;
+    if (moves) {
+      const pace = (ridePace(chapter.current) + (1 - rides.current) * 20) * dt;
+      chapter.current += THREE.MathUtils.clamp(THREE.MathUtils.damp(chapter.current, target, 4, dt) - chapter.current, -pace, pace);
+    } else chapter.current = target;
 
     // The censor's red holds from the wall to the break; the tap puts the signal in its place.
     const c = chapter.current;
@@ -134,24 +164,45 @@ function Director({
 
     const aspect = state.size.width / state.size.height;
     const shot = lerpShot(chapter.current, aspect);
-    const cam = state.camera;
+    const cam = state.camera as THREE.PerspectiveCamera;
     const far = backOff(aspect);
+    const now = sideOn(shot, far, poses.now);
+    now.fov = FOV;
+    const q = ridePosition(chapter.current);
+    const onRide = smoothstep(0, 1, rides.current);
+    if (q !== null && onRide > 0) {
+      const start = Math.floor(chapter.current - q + 0.5);
+      const before = sideOn(lerpShot(start + Math.min(q, 0.999), aspect, 0), far, poses.before);
+      const after = sideOn(q < 1 ? lerpShot(start + 1, aspect) : shot, far, poses.after);
+      const on = ridePose(q, before, after, aspect, poses.ride);
+      blendPose(now, on, onRide);
+    }
+    // While the camera rides it is on its path to the point: a camera that lags behind it cuts through the glass.
+    const hold = onRide * rideHold(chapter.current);
+    ride.on = hold;
     // The pointer moves the camera a little, and a slow breath keeps the frame alive while the reader stops
     // scrolling. A paused scene keeps the last of both, so the camera does not jump; reduced motion has neither.
     if (animate) drift.current = { px: state.pointer.x * 0.5, py: state.pointer.y * 0.25, sway: Math.sin(clock.current * 0.25) * 0.15 };
-    const { px, py, sway } = drift.current;
+    const free = 1 - hold;
+    const [px, py, sway] = [drift.current.px * free, drift.current.py * free, drift.current.sway * free];
     // Under reduced motion a frame is drawn only on scroll, so the camera goes straight to its place instead of
     // easing there over frames that never come.
     // The first frame does the same, so a page that opens in mid-story or on a tall screen does not fly in from
     // the grave.
-    const settle = animate && started.current;
+    const settle = moves && started.current;
     started.current = true;
-    const ease = (from: number, to: number) => (settle ? THREE.MathUtils.damp(from, to, 3, delta) : to);
-    cam.position.x = ease(cam.position.x, shot.x + px + sway);
-    cam.position.y = ease(cam.position.y, shot.y + py + (far - 1) * 1.6);
-    cam.position.z = ease(cam.position.z, shot.z * far);
-    look.set(shot.lookX - px * 0.4, shot.lookY + (far - 1) * 0.8, 0);
+    const ease = (from: number, to: number) => (settle && free > 0.02 ? THREE.MathUtils.damp(from, to, 3 / free ** 2, dt) : to);
+    cam.position.x = ease(cam.position.x, now.at.x + px + sway);
+    cam.position.y = ease(cam.position.y, now.at.y + py);
+    cam.position.z = ease(cam.position.z, now.at.z);
+    // On the ride the look point is near, so what is left of the lag must move it too, or it would swing the view.
+    const look = poses.aim.copy(cam.position).sub(now.at).multiplyScalar(hold).add(now.look);
+    look.x -= px * 0.4;
     cam.lookAt(look);
+    if (cam.fov !== now.fov) {
+      cam.fov = now.fov;
+      cam.updateProjectionMatrix();
+    }
 
     const fog = scene.fog as THREE.Fog | null;
     if (fog) fog.near = cam.position.z + 4;
@@ -164,7 +215,7 @@ function Director({
     moon.current.position.copy(moon.current.target.position).addScaledVector(MOON_DIR, 40);
     moon.current.target.updateMatrixWorld();
     // The focus stands between the props and the captions behind them, so both stay sharp and only the far sky softens.
-    focus.current?.target?.set(look.x, look.y - 1.5, -3);
+    focus.current?.target?.set(look.x, look.y - 1.5 * free, look.z - 3 * free);
   });
 
   return (
@@ -280,7 +331,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
       ref={canvas}
       flat
       shadows="percentage"
-      camera={{ position: [1.6, 1.5, 12.5], fov: 42, near: 0.1, far: 200 }}
+      camera={{ position: [1.6, 1.5, 12.5], fov: FOV, near: 0.1, far: 200 }}
       dpr={[1, quality.dpr]}
       frameloop={!onScreen ? "never" : animate ? "always" : "demand"}
       gl={{ antialias: false, powerPreference: "high-performance" }}
@@ -299,7 +350,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
                 <DemandBridge />
               )}
               <FirstFrame onReady={onReady} />
-              <Director animate={animate} focus={focus} shadowMap={quality.shadowMap} />
+              <Director animate={animate} still={still} focus={focus} shadowMap={quality.shadowMap} />
               <ShadowRig />
               <Sky />
               <Ground />

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { CHAPTERS } from "~/story/chapters";
 import { chapterShown } from "~/story/progress";
 import { smoothstep, useChapter, usePalette } from "./kit";
-import { backOff, shotAt } from "./shots";
+import { backOff, FOV, shotAt } from "./shots";
 import { FONT } from "./Tomb";
 
 /** The captions stand in the landscape, behind the props, so the stone, the wall and the ghosts pass in front. */
@@ -35,7 +35,6 @@ export function Captions() {
   const color = useMemo(() => palette.nightLight.clone().multiplyScalar(1.25), [palette]);
   const chapter = useChapter();
   const size = useThree((s) => s.size);
-  const fov = useThree((s) => (s.camera as THREE.PerspectiveCamera).fov);
   const texts = useRef<({ fillOpacity: number; position: THREE.Vector3; visible: boolean } | null)[]>([]);
   const aspect = size.width / size.height;
   // The captions start at the left edge of the page's own words. The push in of the camera spreads the frame by up to
@@ -47,7 +46,7 @@ export function Captions() {
   const layout = CHAPTERS.map((ch, i) => {
     const shot = shotAt(i, aspect);
     const distance = shot.z * backOff(aspect) - DEPTH;
-    const width = 2 * distance * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
+    const width = 2 * distance * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * aspect;
     const height = width / aspect;
     const maxWidth = width * (shot.captionWidth ?? 0.82);
     // A narrow caption shrinks until its longest word fits on one line (a glyph of this face is about 0.56 em wide).

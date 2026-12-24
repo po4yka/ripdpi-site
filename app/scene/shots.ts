@@ -17,6 +17,9 @@ export interface Shot {
   captionWidth?: number;
 }
 
+/** The vertical field of view of every shot. The ride through the tunnel widens it for a moment. */
+export const FOV = 42;
+
 const SHOTS: Record<string, Shot> = {
   rip: { x: 1.6, y: 1.5, z: 12.5, lookX: 1.4, lookY: 4.3 },
   wall: { x: -0.5, y: 1.8, z: 15, lookX: 0.5, lookY: 4.4 },
