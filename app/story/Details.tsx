@@ -25,15 +25,15 @@ export function Details() {
         <ul className="mt-12 grid gap-x-8 gap-y-14 md:grid-cols-3">
           {FEATURES.map((f) => (
             <li key={f.id}>
-              {/* The app's own screen, in its light theme: a lit window in the night. */}
+              {/* The app's own screen, in its dark theme, cropped to the part that shows the feature. */}
               <img
                 src={f.image}
                 alt={f.alt}
-                width={600}
-                height={1000}
+                width={720}
+                height={840}
                 loading="lazy"
                 decoding="async"
-                className="w-full max-w-88 rounded-control outline outline-1 -outline-offset-1 outline-black/10"
+                className="w-full max-w-88 rounded-control outline outline-1 -outline-offset-1 outline-white/10"
               />
               <h3 className={`mt-6 ${SUBTITLE}`}>{f.title}</h3>
               <p className={BODY}>{f.text}</p>
