@@ -217,7 +217,7 @@ function DemandBridge() {
   return null;
 }
 
-export default function StoryScene({ animate, onReady }: { animate: boolean; onReady: () => void }) {
+export default function StoryScene({ animate, onReady, onLost }: { animate: boolean; onReady: () => void; onLost: () => void }) {
   const palette = useMemo(() => makePalette(), []);
   const chapter = useRef(chapterPosition(story.progress));
   // Under reduced motion the time stands still, so it stands at a moment that tells the story: a packet stopped
@@ -237,6 +237,12 @@ export default function StoryScene({ animate, onReady }: { animate: boolean; onR
     seen.observe(canvas.current!);
     return () => seen.disconnect();
   }, []);
+  // The captions are in the scene, so a scene that lost its context leaves no words: the page takes them back.
+  useEffect(() => {
+    const el = canvas.current!;
+    el.addEventListener("webglcontextlost", onLost);
+    return () => el.removeEventListener("webglcontextlost", onLost);
+  }, [onLost]);
 
   return (
     <Canvas

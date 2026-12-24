@@ -20,7 +20,7 @@ export interface Shot {
 const SHOTS: Record<string, Shot> = {
   rip: { x: 1.6, y: 1.5, z: 12.5, lookX: 1.4, lookY: 4.3 },
   wall: { x: -0.5, y: 1.8, z: 15, lookX: 0.5, lookY: 4.4 },
-  checkpoint: { x: 1, y: 1.6, z: 13.5, lookX: 0.4, lookY: 3.6, caption: 0.4 },
+  checkpoint: { x: 1, y: 1.6, z: 13.5, lookX: 0.4, lookY: 3.6 },
   trouble: { x: -1, y: 1.6, z: 14.5, lookX: 0, lookY: 3.6 },
   connect: { x: 0.5, y: 1.8, z: 15, lookX: 1, lookY: 4.4 },
   barrier: { x: 0, y: 1.8, z: 15, lookX: 0.8, lookY: 4.4 },
@@ -39,6 +39,9 @@ const WIDE: Record<string, Partial<Shot>> = {
   checkpoint: { x: -2, lookX: -2.6, captionWidth: 0.36 },
   // The ghost that taps stands left of the device, nearer the camera: the shot turns left to keep all of it.
   connect: { x: -1.2, lookX: -0.7 },
+  // On one line these two run into the moon, so they take two.
+  barrier: { captionWidth: 0.6 },
+  relay: { captionWidth: 0.6 },
   // The download button stands at the foot of the frame on the left: the stone and the ghost keep to the right of it.
   get: { x: -3.5, lookX: -3.5, z: 22.5 },
 };
@@ -48,6 +51,8 @@ const WIDE: Record<string, Partial<Shot>> = {
  * and lets the rest of the station run out of frame.
  */
 const TALL: Record<string, Partial<Shot>> = {
+  // The shot turns left and up, and the caption takes three short lines: the moon and the scanner stand right of it.
+  wall: { x: 0.4, lookX: -0.4, lookY: 5, caption: 0.33, captionWidth: 0.66 },
   // The caption comes down from the moon's place to stand just over the board.
   checkpoint: { x: -0.1, lookX: -0.7, caption: 0.3 },
   trouble: { x: -2, lookX: -1 },

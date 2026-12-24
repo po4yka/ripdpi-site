@@ -11,6 +11,23 @@ import { FONT } from "./Tomb";
 
 /** The captions stand in the landscape, behind the props, so the stone, the wall and the ghosts pass in front. */
 const DEPTH = -4.5;
+const LINE_HEIGHT = 0.92;
+/** The foot of the page header and a gap, in CSS pixels: a caption starts under it. */
+const HEADER = 84;
+
+/** How many lines a caption takes at this width, in ems (a glyph of this face is about 0.56 em wide). */
+function lineCount(caption: string, ems: number): number {
+  let lines = 1;
+  let run = 0;
+  for (const word of caption.split(" ")) {
+    const w = word.length * 0.56;
+    if (run && run + 0.56 + w > ems) {
+      lines++;
+      run = w;
+    } else run += (run ? 0.56 : 0) + w;
+  }
+  return lines;
+}
 
 export function Captions() {
   const palette = usePalette();
@@ -29,8 +46,18 @@ export function Captions() {
     const maxWidth = width * (shot.captionWidth ?? 0.82);
     // A narrow caption shrinks until its longest word fits on one line (a glyph of this face is about 0.56 em wide).
     const longest = Math.max(...ch.caption.split(" ").map((w) => w.length));
-    const fontSize = Math.min(height * 0.17, width * 0.12, maxWidth / (longest * 0.56));
-    return { x: shot.lookX - width * 0.43, y: shot.lookY + height * (shot.caption ?? 0.27), maxWidth, fontSize };
+    const widest = Math.min(height * 0.17, width * 0.12, maxWidth / (longest * 0.56));
+    // On a short screen the header takes a large share: the lines shrink to end at the middle, above the props.
+    const room = height * (0.5 - HEADER / size.height);
+    const fontSize = Math.min(widest, room / (lineCount(ch.caption, maxWidth / widest) * LINE_HEIGHT));
+    const block = lineCount(ch.caption, maxWidth / fontSize) * fontSize * LINE_HEIGHT;
+    // The camera looks up, so behind the look point the middle of the frame stands higher than the look point.
+    const far = backOff(aspect);
+    const rise = shot.lookY - shot.y - (far - 1) * 0.8;
+    const middle = shot.lookY + (far - 1) * 0.8 + (rise * -DEPTH) / (shot.z * far);
+    const top = middle + room;
+    const y = Math.min(shot.lookY + height * (shot.caption ?? 0.27), top - block / 2);
+    return { x: shot.lookX - width * 0.43, y, maxWidth, fontSize };
   });
 
   useFrame(() => {
@@ -57,7 +84,7 @@ export function Captions() {
             font={FONT}
             fontSize={fontSize}
             maxWidth={maxWidth}
-            lineHeight={0.92}
+            lineHeight={LINE_HEIGHT}
             letterSpacing={-0.045}
             position={[x, y, DEPTH]}
             anchorX="left"
