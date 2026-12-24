@@ -18,7 +18,6 @@ import {
   CRATE,
   glassMaterial,
   Globe,
-  Key,
   LAMP_Y,
   LampPost,
   Lantern,
@@ -28,12 +27,16 @@ import {
   type LampLight,
 } from "./Props";
 import { Tree } from "./Scenery";
+import { drawDiagnostics, drawStatus, ScreenCanvas } from "./Screen";
 import { cord, merged } from "./shapes";
+import { placeInFrame, type Framed } from "./shots";
 import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
 
 const at = (id: string) => CHAPTERS.findIndex((c) => c.id === id);
 const station = (id: string) => CHAPTERS[at(id)]!.station;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Whether the screen is upright, so it frames a slice of each station (see `TALL` in shots.ts). */
+const useTall = () => useThree((s) => s.size.width <= s.size.height);
 /** The shares of the crack at which chips fall from it. */
 const CHIP_MARKS = [0.05, 0.4, 0.75];
 // Scratch vectors of the frame loops.
@@ -402,6 +405,9 @@ export function CheckpointStation() {
   );
 }
 
+/** How far left of the station the ghost starts its walk: right of the device, so it does not hide the screen. */
+const WALK = 4.3;
+
 /**
  * Trouble (TroubleScene.kt). The line from the device to the open internet hangs broken between two posts. The
  * ghost takes a lens along the line; the lamp of each post that still carries the signal turns to the signal
@@ -413,16 +419,16 @@ export function TroubleStation() {
   const chapter = useChapter();
   const time = useSceneTime();
   const x0 = station("trouble");
+  const tall = useTall();
   const posts = [-4.5, -2, 0.5, 3, 5.5].map((dx) => x0 + dx);
   const BREAK = 3; // the lamp at the break
   const lamps = useRef<(LampLight | null)[]>([]);
   const signalLight = useRef<THREE.PointLight>(null!);
   const dangerLight = useRef<THREE.PointLight>(null!);
-  const ghost = useGhostState({ position: [x0 - 6, 3.4, 0.8], scale: 0.7 });
+  const ghost = useGhostState({ position: [x0 - WALK, 3.4, 0.8], scale: 0.7 });
   const lampAt = useMemo(() => new THREE.Vector3(), []);
   const near = useMemo(() => new THREE.Vector2(), []);
   const sparked = useRef<number | null>(null);
-  const halo = useRef<THREE.Mesh>(null!);
   const cables = useMemo(() => {
     const sag = (a: number, b: number, broken: 0 | 1 | 2) => {
       const pts: THREE.Vector3[] = [];
@@ -461,13 +467,13 @@ export function TroubleStation() {
   }, [x0]); // eslint-disable-line react-hooks/exhaustive-deps -- posts derive from x0
   useEffect(() => () => (cables.live.dispose(), cables.dead.dispose()), [cables]);
 
+  // The ghost holds the lens below it, to its left: the walk puts the lens on each lamp in turn and ends on the break.
+  const walked = () => mix(x0 - WALK, posts[BREAK]! + LENS_DX, smoothstep(0.08, 0.52, local(chapter.current, at("trouble"))));
+  const testedFrom = (lensX: number) => (i: number) => (i <= BREAK ? smoothstep(posts[i]! - 0.9, posts[i]! - 0.1, lensX) : 0);
+
   useFrame((frame) => {
-    const p = local(chapter.current, at("trouble"));
-    const walk = smoothstep(0.08, 0.7, p);
-    // The ghost holds the lens below it, to its left: the walk puts the lens on each lamp in turn and ends on the break.
-    const gx = mix(x0 - 6, posts[BREAK]! + LENS_DX, walk);
-    const lensX = gx - LENS_DX;
-    const tested = (i: number) => (i <= BREAK ? smoothstep(posts[i]! - 0.9, posts[i]! - 0.1, lensX) : 0);
+    const gx = walked();
+    const tested = testedFrom(gx - LENS_DX);
     lamps.current.forEach((lamp, i) => {
       if (!lamp) return;
       let on = tested(i);
@@ -491,8 +497,6 @@ export function TroubleStation() {
     g.lag = Math.abs(step) > 1e-4 ? Math.sign(step) * 0.5 : 0;
     g.position.set(gx, LAMP_Y + 0.85, 0.8);
     // The loose end spits a few sparks now and then, while the camera is here.
-    // The device shows the fault: a ring beats around its red dot.
-    halo.current.scale.setScalar(1 + 0.12 * Math.sin(time.current * 3));
     const beat = Math.floor(time.current / 4.8);
     if (sparked.current !== null && beat !== sparked.current && Math.abs(chapter.current - at("trouble") - 0.4) < 0.7) {
       burst(SPOT.set(posts[BREAK - 1]! + 1.1, 1.05, 0), palette.dangerGlow, 3, { speed: 1.8, size: 0.08, span: 0.6 });
@@ -502,16 +506,13 @@ export function TroubleStation() {
 
   return (
     <group>
-      <Phone x={x0 - 7.4} h={2.6}>
-        <mesh>
-          <circleGeometry args={[0.3, 24]} />
-          <meshBasicMaterial color={palette.dangerGlow} />
-        </mesh>
-        <mesh ref={halo}>
-          <ringGeometry args={[0.42, 0.47, 40]} />
-          <meshBasicMaterial color={palette.dangerGlow} transparent opacity={0.7} />
-        </mesh>
-      </Phone>
+      {/* The device shows what the walk finds: a probe for each post up to the break. A portrait screen sees only the
+          middle of the line, so there the device stands in front of it. */}
+      <group position={tall ? [x0 - 2, 0, 4.5] : [x0 - 6.9, 0, 0.6]} rotation-y={tall ? 0.06 : 0.16}>
+        <Phone x={0} h={3.7}>
+          <ScreenCanvas h={3.7} draw={drawDiagnostics} read={() => [posts.filter((_, i) => testedFrom(walked() - LENS_DX)(i) > 0.5).length]} />
+        </Phone>
+      </group>
       <mesh geometry={cables.live}>
         <meshStandardMaterial color={palette.signal} emissive={palette.signal} emissiveIntensity={0.75} roughness={0.5} />
       </mesh>
@@ -541,7 +542,6 @@ export function ConnectStation() {
   const time = useSceneTime();
   const x0 = station("connect");
   const wallX = x0 + 1.6;
-  const button = useRef<THREE.MeshBasicMaterial>(null!);
   const lights = useRef<(THREE.PointLight | null)[]>([]);
   const tube = useRef<THREE.Mesh>(null!);
   const curve = useMemo(
@@ -562,8 +562,6 @@ export function ConnectStation() {
   useEffect(() => () => glass.dispose(), [glass]);
   const riders = [0, 1, 2, 3].map(() => useGhostState({ position: [0, 0, 0], scale: RIDER, still: true })); // eslint-disable-line react-hooks/rules-of-hooks -- fixed count
   const presser = useGhostState({ position: [x0 - PRESSER_X, 0.9, 1.2] });
-  const keyLight = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.carve }), [palette]);
-  useEffect(() => () => keyLight.dispose(), [keyLight]);
   const spark = useRef<THREE.Mesh>(null!);
   const tip = useRef<THREE.Mesh>(null!);
   const holes = useRef<(THREE.Mesh | null)[]>([]);
@@ -578,6 +576,20 @@ export function ConnectStation() {
     [curve, wallX],
   );
   const tapped = useRef(-Infinity);
+  const connectedAt = useRef<number | null>(null);
+  // The screen of the device. The tap connects it, and the clock runs from the tap: with the tunnel that grows, and with
+  // the time that the reader stays. So it is right for a page that opens here, and it starts again after a way back.
+  const readStatus = (): [boolean, number, boolean] => {
+    const c = chapter.current - at("connect");
+    const connected = c > 0.12;
+    // The scene's time goes back when reduced motion comes on, so a tap in its future counts from now.
+    if (!connected) connectedAt.current = null;
+    else connectedAt.current = Math.min(connectedAt.current ?? Infinity, time.current);
+    const stayed = time.current - (connectedAt.current ?? time.current);
+    // Nobody reads the clock from another chapter, so there it stands and the screen is not drawn again.
+    const seconds = connected && c < 1.2 ? Math.floor(15 * smoothstep(0.16, 0.5, c) + stayed) : 0;
+    return [connected, seconds, (c > 0.095 && !connected) || since(time.current, tapped.current) < 0.25];
+  };
   // Under reduced motion the scene's time stands still, so a tap would leave its spark hanging.
   const animate = useThree((s) => s.frameloop === "always");
 
@@ -585,9 +597,8 @@ export function ConnectStation() {
     const p = local(chapter.current, at("connect"));
     const pressed = smoothstep(0.08, 0.16, p);
     const grown = smoothstep(0.16, 0.5, p);
-    // A tap on the device lights its button and sends one bright packet as far as the tunnel has grown.
+    // A tap on the device presses its button and sends one bright packet as far as the tunnel has grown.
     const sent = since(time.current, tapped.current) / 1.8;
-    button.current.color.copy(palette.mid).lerp(palette.signalGlow, Math.max(pressed, 1 - sent));
     spark.current.visible = sent < Math.min(1, grown);
     if (spark.current.visible) curve.getPointAt(sent, spark.current.position);
     geometry.setDrawRange(0, Math.floor((geometry.index?.count ?? 0) * grown));
@@ -600,8 +611,6 @@ export function ConnectStation() {
     g.lag = press * 0.6;
     g.open = 1 - press * 0.55;
     g.look = 1;
-    // The key lights on the device when the tunnel is through to the open internet.
-    keyLight.color.copy(palette.carve).lerp(palette.signalGlow, smoothstep(0.85, 1, grown));
     // A bright point leads the tunnel while it grows.
     tip.current.scale.setScalar(smoothstep(0, 0.03, grown) * (1 - smoothstep(0.95, 1, grown)));
     curve.getPointAt(grown, tip.current.position);
@@ -626,13 +635,7 @@ export function ConnectStation() {
         onPointerOut={animate ? () => void (document.body.style.cursor = "") : undefined}
       >
         <Phone x={x0 - 5} h={3.4}>
-          <mesh position={[0, 0.25, 0]}>
-            <ringGeometry args={[0.38, 0.55, 32]} />
-            <meshBasicMaterial ref={button} color={palette.mid} />
-          </mesh>
-          <group position={[0, -0.9, 0]} scale={1.7}>
-            <Key material={keyLight} />
-          </group>
+          <ScreenCanvas h={3.4} draw={drawStatus} read={readStatus} />
         </Phone>
       </group>
       <mesh ref={spark} visible={false} userData={{ noShadow: true }}>
@@ -843,9 +846,30 @@ export function RelayStation() {
   );
 }
 
+/** The seconds that the phone has been connected when the night begins: since the evening. */
+const NIGHT_CLOCK = 7 * 3600 + 48 * 60 + 12;
+/** The height of the phone, and where it stands in the frame for the reader in each of the last two chapters. */
+const NIGHT_PHONE = 2.6;
+const HERO: Record<"wide" | "tall", readonly [Framed, Framed]> = {
+  // Between the caption and the note; then between the download button and the ghost.
+  wide: [
+    { right: -0.6, up: -0.25, share: 0.47 },
+    { right: -0.09, up: -0.3, share: 0.42 },
+  ],
+  // Over the note; then over the download button.
+  tall: [
+    { right: -0.42, up: -0.3, share: 0.34 },
+    { right: -0.3, up: 0, share: 0.35 },
+  ],
+};
+/** Where it sleeps, from the station, and how far it is turned away. */
+const ASLEEP = new THREE.Vector3(-6.5, 0, 0);
+const ASLEEP_TURN = 0.9;
+const NEXT = new THREE.Vector3();
+
 /**
- * The night watch (NightScene.kt), at the grave of DPI. The phone sleeps, and its tunnel key
- * stays lit. The ghost keeps its round with a lantern.
+ * The night watch (NightScene.kt), at the grave of DPI. The phone sleeps and stays connected; then it wakes, comes
+ * forward and turns to the reader, near enough to read. The ghost keeps its round with a lantern.
  */
 export function NightStation() {
   const palette = usePalette();
@@ -855,14 +879,18 @@ export function NightStation() {
   const ghost = useGhostState({ position: [x0, 1, 1.4] });
   const zs = useRef<((THREE.Object3D & { fillOpacity: number }) | null)[]>([]);
   const flies = useRef<(THREE.Mesh | null)[]>([]);
-  const nightKey = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.signalGlow }), [palette]);
-  useEffect(() => () => nightKey.dispose(), [nightKey]);
+  const chapter = useChapter();
+  const phone = useRef<THREE.Group>(null!);
+  const size = useThree((s) => s.size);
+  const tall = useTall();
+  const awake = () => smoothstep(0.02, 0.3, chapter.current - at("night"));
 
   useFrame(() => {
     const t = time.current;
     const g = ghost.current;
     const u = (Math.sin(t * 0.3) + 1) / 2;
-    g.position.set(mix(x0 - 1.5, x0 + 2.5, u), 1.1, 1.6);
+    // On a portrait screen the phone stands left of the round, so the ghost shows beside it.
+    g.position.set(mix(x0 + (tall ? 0.4 : -1.5), x0 + 2.5, u), 1.1, 1.6);
     g.lag = Math.cos(t * 0.3) * 0.5;
     zs.current.forEach((z, i) => {
       if (!z) return;
@@ -870,10 +898,21 @@ export function NightStation() {
       z.position.set(x0 - 6.5 + k * 0.8, 3.2 + k * 2.2, 0.3);
       z.scale.setScalar(0.5 + k * 0.5);
       // Each letter comes out of the phone and thins away as it rises.
-      z.fillOpacity = smoothstep(0, 0.15, k) * (1 - k) * 0.9;
+      z.fillOpacity = smoothstep(0, 0.15, k) * (1 - k) * 0.9 * (1 - awake());
     });
-    // The key on the sleeping phone breathes.
-    nightKey.color.copy(palette.signalGlow).multiplyScalar(0.6 + 0.4 * Math.sin(t * 2.1));
+    // The way of the phone: from its sleep at the side to the reader, and on to its place beside the download.
+    const c = chapter.current - at("night");
+    const wake = awake();
+    const on = smoothstep(0.6, 1, c);
+    const aspect = size.width / size.height;
+    const [near, last] = HERO[tall ? "tall" : "wide"];
+    const toNear = placeInFrame(at("night"), aspect, Math.min(c, 1), NIGHT_PHONE, near, SPOT);
+    const toLast = placeInFrame(at("get"), aspect, c - 1, NIGHT_PHONE, last, NEXT);
+    SPOT.lerp(NEXT, on);
+    // The phone is placed by its foot, and hangs in the air as the ghosts do.
+    SPOT.y += Math.sin(t * 0.9) * 0.03 - NIGHT_PHONE / 2 - 0.05;
+    phone.current.position.copy(ASLEEP).setX(x0 + ASLEEP.x).lerp(SPOT, wake);
+    phone.current.rotation.y = mix(ASLEEP_TURN, mix(toNear, toLast, on), wake);
     // Fireflies drift over the grave and glow in turn.
     flies.current.forEach((f, i) => {
       if (!f) return;
@@ -889,11 +928,16 @@ export function NightStation() {
   return (
     <group>
       <Tomb state={tomb} x={x0 + 5} z={-1.5} />
-      <Phone x={x0 - 6.5} h={2.6}>
-        <group scale={1.4}>
-          <Key material={nightKey} />
-        </group>
-      </Phone>
+      <group ref={phone}>
+        <Phone x={0} h={NIGHT_PHONE}>
+          <ScreenCanvas
+            h={NIGHT_PHONE}
+            draw={drawStatus}
+            read={() => [true, NIGHT_CLOCK + (chapter.current > at("night") - 0.5 ? Math.floor(time.current) : 0), false]}
+            light={() => 0.35 + 0.65 * awake()}
+          />
+        </Phone>
+      </group>
       {[0, 1, 2].map((i) => (
         <Text key={i} ref={(z) => void (zs.current[i] = z)} font={FONT} fontSize={0.5} color={palette.mid}>
           z

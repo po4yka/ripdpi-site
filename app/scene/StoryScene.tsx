@@ -40,6 +40,11 @@ import {
 /** The scene time of the still picture under reduced motion. */
 const STILL = 2.9;
 
+/** The reach of the focus, how near the camera the phone of the last chapters stands, and how far back the captions do. */
+const FOCUS_RANGE = 26;
+const PHONE_NEAR = 8;
+const CAPTION_BACK = 4.5;
+
 const lerpShot = (c: number, aspect: number) => {
   const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(c)));
   const a = shotAt(i, aspect);
@@ -164,7 +169,12 @@ function Director({
     moon.current.position.copy(moon.current.target.position).addScaledVector(MOON_DIR, 40);
     moon.current.target.updateMatrixWorld();
     // The focus stands between the props and the captions behind them, so both stay sharp and only the far sky softens.
-    focus.current?.target?.set(look.x, look.y - 1.5, -3);
+    // In the last two chapters a phone stands near the camera (HERO in Stations.tsx): the focus comes forward to the
+    // middle between it and the caption, and reaches as far as both, however far this screen makes the camera back off.
+    const hero = smoothstep(6.8, 7.2, c);
+    const reach = (cam.position.z - PHONE_NEAR + CAPTION_BACK) / 2;
+    focus.current?.target?.set(look.x, look.y - 1.5, THREE.MathUtils.lerp(-3, reach - CAPTION_BACK, hero));
+    if (focus.current) focus.current.cocMaterial.worldFocusRange = THREE.MathUtils.lerp(FOCUS_RANGE, Math.max(FOCUS_RANGE, reach * 2.6), hero);
   });
 
   return (
@@ -324,7 +334,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
                   format no longer agrees with the rest, and WebGL then refuses every frame. */}
               <EffectComposer key={level} multisampling={quality.samples}>
                 {quality.depthOfField ? (
-                  <DepthOfField ref={focus} target={[0, 0, 0]} worldFocusRange={26} bokehScale={1.6} />
+                  <DepthOfField ref={focus} target={[0, 0, 0]} worldFocusRange={FOCUS_RANGE} bokehScale={1.6} />
                 ) : (
                   <></>
                 )}

@@ -1,4 +1,7 @@
+import * as THREE from "three";
+
 import { CHAPTERS } from "~/story/chapters";
+import { smoothstep } from "~/story/progress";
 
 /**
  * Where the camera stands for each chapter, relative to the chapter's station: low, close, looking up a little, so
@@ -58,9 +61,10 @@ const TALL: Record<string, Partial<Shot>> = {
   wall: { x: 0.4, lookX: -0.4, lookY: 5, caption: 0.33, captionWidth: 0.66 },
   // The caption comes down from the moon's place to stand just over the board.
   checkpoint: { x: -0.1, lookX: -0.7, caption: 0.3 },
-  trouble: { x: -2, lookX: -1 },
+  // The device in front, and the line up to the break.
+  trouble: { x: -1.2, lookX: -0.2 },
   // The phone, the arc and the wall: the tap and what it opens.
-  connect: { x: -2, lookX: -1.5 },
+  connect: { x: -2.7, lookX: -2.2, z: 14 },
   // The three barriers, and not the globe after them.
   barrier: { lookX: 0, z: 17 },
   // The crate and the device: the delivery, and not the ghost that watches it.
@@ -81,4 +85,35 @@ export function shotAt(i: number, aspect: number): Shot {
  */
 export function backOff(aspect: number): number {
   return Math.min(1.7, Math.max(1, 1.78 / aspect));
+}
+
+/** A place in the frame of a shot: from the middle, in half frames, and the share of the frame height it fills. */
+export interface Framed {
+  right: number;
+  up: number;
+  share: number;
+}
+
+const FOV = 42;
+const cam = new THREE.Vector3();
+const ahead = new THREE.Vector3();
+const side = new THREE.Vector3();
+const over = new THREE.Vector3();
+
+/**
+ * Where a prop of this height stands so that it fills its share of the frame of chapter `i`, whatever the screen
+ * measures. `p` is the progress in the chapter: the prop keeps its size while the camera pushes in. It gives the
+ * middle of the prop, and the turn about y that makes it face the camera.
+ */
+export function placeInFrame(i: number, aspect: number, p: number, height: number, at: Framed, out: THREE.Vector3): number {
+  const shot = shotAt(i, aspect);
+  const far = backOff(aspect);
+  cam.set(shot.x, shot.y + (far - 1) * 1.6, shot.z * far * (1 - 0.1 * smoothstep(0, 0.6, p)));
+  ahead.set(shot.lookX, shot.lookY + (far - 1) * 0.8, 0).sub(cam).normalize();
+  side.crossVectors(ahead, THREE.Object3D.DEFAULT_UP).normalize();
+  over.crossVectors(side, ahead);
+  const half = height / at.share / 2;
+  const distance = half / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  out.copy(cam).addScaledVector(ahead, distance).addScaledVector(side, at.right * half * aspect).addScaledVector(over, at.up * half);
+  return Math.atan2(cam.x - out.x, cam.z - out.z);
 }
