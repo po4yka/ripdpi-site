@@ -5,7 +5,7 @@ description: Help a user download, verify and install RIPDPI, the open-source An
 
 # Install RIPDPI
 
-RIPDPI is an Android app. It finds out why a site does not open on the user's network, applies TCP, TLS and QUIC strategies on the device, and can route through relays the user controls. Website: https://ripdpi.dev. Source: https://github.com/po4yka/RIPDPI (AGPL-3.0-only).
+RIPDPI is an Android app. It finds out why a site does not open on the user's network, applies TCP, TLS and QUIC strategies on the device, and can route through relays the user controls. Website: https://ripdpi.dev. Source: https://github.com/po4yka/RIPDPI (AGPL-3.0-only; releases up to v0.2.1 are under BSD-3-Clause).
 
 ## 1. Check the device
 

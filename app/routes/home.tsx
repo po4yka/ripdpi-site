@@ -12,6 +12,8 @@ import { FAQ } from "~/story/content";
 import { DownloadButton } from "~/story/DownloadButton";
 import { Mark } from "~/story/Mark";
 import type { TitlePlace } from "~/story/opening";
+import { PhoneCode, ReleaseLine } from "~/story/Release";
+import { DOWNLOAD_URL, RELEASE } from "~/story/release-data";
 import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
 import { useOpening } from "~/story/useOpening";
 
@@ -46,9 +48,11 @@ export function meta() {
             image: `${SITE}/og.jpg`,
             operatingSystem: "Android 8.1+",
             applicationCategory: "UtilitiesApplication",
-            downloadUrl: APK_URL,
+            downloadUrl: DOWNLOAD_URL,
+            softwareVersion: RELEASE?.tag,
             sameAs: REPO_URL,
-            license: "https://www.gnu.org/licenses/agpl-3.0.html",
+            // Of the file above. Without release facts the page names no licence for it.
+            license: RELEASE ? `${REPO_URL}/blob/${RELEASE.tag}/LICENSE` : undefined,
             isAccessibleForFree: true,
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             author: { "@type": "Person", name: "po4yka", url: "https://github.com/po4yka" },
@@ -101,19 +105,23 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
         )}
         {chapter.id === "get" && (
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
-          <div data-interactive data-words className="pointer-events-auto flex flex-col items-start gap-6">
-            <DownloadButton />
+          <div data-interactive data-words className="pointer-events-auto flex items-end gap-12">
+          <div className="flex flex-col items-start gap-4 md:gap-6">
+            <DownloadButton href={DOWNLOAD_URL} />
+            <ReleaseLine />
             <p className="night-plate font-mono text-sm leading-relaxed text-night-light/80 max-[359px]:mr-8 max-[359px]:text-xs [@media(max-height:500px)]:max-w-[36ch]">
               For arm64 phones, almost all since 2017 ·{" "}
               <a href={RELEASES_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 other builds
               </a>
               <br />
-              Android 8.1+ · AGPL-3.0 ·{" "}
+              Android 8.1+ · {RELEASE?.license && `${RELEASE.license} · `}
               <a href={REPO_URL} className="whitespace-nowrap underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
               </a>
             </p>
+          </div>
+          <PhoneCode />
           </div>
         )}
       </div>

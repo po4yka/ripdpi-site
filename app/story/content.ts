@@ -43,6 +43,22 @@ export const INSTALL = [
   { title: "Allow the install", text: "Open the APK. When Android asks, allow your browser or file manager to install unknown apps." },
 ] as const;
 
+// What a careful reader wants to know before the install.
+export const TRUST = [
+  {
+    title: "Why Android warns you",
+    text: "Android asks before it installs an app from a browser or a file manager. This APK comes from GitHub Releases, not from Google Play, so you see that warning.",
+  },
+  {
+    title: "Why it asks for a VPN",
+    text: "VPN permission is how Android lets an app route the traffic of the device. RIPDPI uses it for a local bridge on the phone.",
+  },
+  {
+    title: "What it records",
+    text: "Normal operation does not capture packets, keep traffic payloads or record TLS secrets. It does keep operational metadata for diagnostics, such as network snapshots, route decisions and scan results.",
+  },
+] as const;
+
 export const FAQ = [
   {
     q: "Does RIPDPI need root?",
@@ -59,7 +75,7 @@ export const FAQ = [
   },
   {
     q: "What is the licence?",
-    a: "RIPDPI is dual-licensed: AGPL-3.0-only, or a commercial licence from the author. The source code is on GitHub.",
+    a: "Releases up to v0.2.1 are under BSD-3-Clause. The source code after them is dual-licensed: AGPL-3.0-only, or a commercial licence from the author. It is on GitHub.",
   },
   { q: "Is it stable?", a: "RIPDPI is in active development, and breaking changes are possible." },
   { q: "Can I use your relays?", a: "Our relay service is invite-only." },
