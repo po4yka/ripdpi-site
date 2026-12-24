@@ -29,8 +29,9 @@ import {
   useSceneTime,
 } from "./kit";
 import { Cable, Dust, Fence, Grove, Grass, Ground, Hills, Mist, MOON_DIR, Sky } from "./Scenery";
+import { Finale } from "./Finale";
 import { blendPose, ride, rideHold, ridePace, ridePose, ridePosition, wantsRide, type Pose } from "./ride";
-import { cameraAt, dolly, FOV, shotAt, travelAt } from "./shots";
+import { cameraAt, dolly, finaleShot, FOV, shotAt, travelAt } from "./shots";
 import {
   CheckpointStation,
   ConnectStation,
@@ -49,14 +50,21 @@ const FOCUS_RANGE = 26;
 const PHONE_NEAR = 8;
 const CAPTION_BACK = 4.5;
 
-const lerpShot = (c: number, aspect: number, travel?: number) => {
-  const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(c)));
-  const a = shotAt(i, aspect);
-  const b = shotAt(i + 1, aspect);
+/** The night is the last shot from the side. From here on the camera rises and turns back along the route. */
+const NIGHT = CHAPTERS.length - 2;
+const CRANE = { from: NIGHT + 0.55, to: NIGHT + 1.12 };
+/** Under reduced motion the camera does not travel: the last view comes by a cut, while no words are on screen. */
+const CUT = NIGHT + 0.82;
+
+const lerpShot = (at: number, aspect: number, height: number, travel?: number) => {
+  // It holds on the night while the crane takes over (see `Director`).
+  const c = Math.min(at, CRANE.from);
+  const i = Math.max(0, Math.floor(c));
+  const a = shotAt(i, aspect, height);
+  const b = shotAt(i + 1, aspect, height);
   const p = c - i;
   // Hold on the station for most of the chapter, with a slow push in; then travel to the next one.
-  // The last chapter has nowhere to go: it keeps its push in to the end of the page.
-  const t = travel ?? (i === CHAPTERS.length - 1 ? 0 : smoothstep(0.6, 1, p));
+  const t = travel ?? smoothstep(0.6, 1, p);
   const push = 1 - 0.1 * smoothstep(0, 0.6, p) * (1 - t);
   const mix = (k: "x" | "y" | "z" | "lookX" | "lookY") => a[k] + (b[k] - a[k]) * t;
   return { x: mix("x"), y: mix("y"), z: mix("z") * push, lookX: mix("lookX"), lookY: mix("lookY") };
@@ -88,6 +96,10 @@ function peakBloom(bloom: BloomEffect | null): void {
     }`;
   material.needsUpdate = true;
 }
+
+const FINAL = new THREE.Vector3();
+/** The middle of the moon's shadows in the last shot: the ghost, its tree and the relay behind them. */
+const FOREGROUND = 116;
 
 /** A touch device starts one level down: its first seconds must not stutter while the monitor makes up its mind. */
 const startLevel = () => (window.matchMedia("(pointer: coarse)").matches ? 1 : 0);
@@ -132,6 +144,7 @@ function Director({
   const behind = useRef(false);
   const lastPointer = useMemo(() => new THREE.Vector2(), []);
   const started = useRef(false);
+  const drawn = useRef<{ width: number; height: number } | null>(null);
   const drift = useRef({ px: 0, py: 0, sway: 0 });
 
   useEffect(() => {
@@ -151,6 +164,9 @@ function Director({
     if (animate) pointer.idle = lastPointer.equals(state.pointer) ? pointer.idle + delta : 0;
     lastPointer.copy(state.pointer);
     const target = chapterPosition(story.progress);
+    // A new size of the frame moves the camera and the ghosts, and a scene drawn on demand must catch up with it.
+    if (!animate && drawn.current !== state.size) state.invalidate();
+    drawn.current = state.size;
     // A pause lets the scene finish the scroll that the reader has made: the ride can be a chapter behind it, and to
     // drop the rest would be a cut.
     if (animate) behind.current = true;
@@ -168,7 +184,9 @@ function Director({
     } else chapter.current = target;
 
     // The censor's red holds from the wall to the tap; the front of the signal then runs over it.
-    moveFront(chapter.current, palette, still);
+    const c = chapter.current;
+    moveFront(c, palette, still);
+    arc.finale = still ? Number(c >= CUT) : smoothstep(CRANE.from, CRANE.to, c);
     fill.current.color.copy(arc.tint);
 
     // The opening brings the light up from the dark.
@@ -179,21 +197,22 @@ function Director({
     sky.current.intensity = SKY * light;
 
     const aspect = state.size.width / state.size.height;
-    const shot = lerpShot(chapter.current, aspect);
+    const { height } = state.size;
+    const shot = lerpShot(c, aspect, height);
     const cam = state.camera as THREE.PerspectiveCamera;
     const now = sideOn(shot, aspect, poses.now);
     now.fov = FOV;
-    const q = ridePosition(chapter.current);
+    const q = ridePosition(c);
     const onRide = smoothstep(0, 1, rides.current);
     if (q !== null && onRide > 0) {
-      const start = Math.floor(chapter.current - q + 0.5);
-      const before = sideOn(lerpShot(start + Math.min(q, 0.999), aspect, 0), aspect, poses.before);
-      const after = sideOn(q < 1 ? lerpShot(start + 1, aspect) : shot, aspect, poses.after);
+      const start = Math.floor(c - q + 0.5);
+      const before = sideOn(lerpShot(start + Math.min(q, 0.999), aspect, height, 0), aspect, poses.before);
+      const after = sideOn(q < 1 ? lerpShot(start + 1, aspect, height) : shot, aspect, poses.after);
       const on = ridePose(q, before, after, aspect, poses.ride);
       blendPose(now, on, onRide);
     }
     // While the camera rides it is on its path to the point: a camera that lags behind it cuts through the glass.
-    const hold = onRide * rideHold(chapter.current);
+    const hold = onRide * rideHold(c);
     ride.on = hold;
     // The pointer moves the camera a little, and a slow breath keeps the frame alive while the reader stops
     // scrolling. A paused scene keeps the last of both, so the camera does not jump; reduced motion has neither.
@@ -210,16 +229,32 @@ function Director({
     const ease = (from: number, to: number) => (settle && free > 0.02 ? THREE.MathUtils.damp(from, to, 3 / free ** 2, dt) : to);
     // The still picture of a chapter keeps to one place, so the camera does not follow the action there. No chapter
     // travels during the ride (see `travelAt`).
-    const travel = still ? 0 : travelAt(chapter.current, aspect);
+    const travel = still ? 0 : travelAt(c, aspect);
     dolly.x = ease(dolly.x, travel);
     now.at.x += travel;
     now.look.x += dolly.x;
-    cam.position.x = ease(cam.position.x, now.at.x + px + sway);
-    cam.position.y = ease(cam.position.y, now.at.y + py);
-    cam.position.z = ease(cam.position.z, now.at.z);
+    const to = now.at;
+    const back = arc.finale;
+    if (back > 0) {
+      // The crane: the place goes straight, and the direction by its angles, so the turn keeps an even pace. In the
+      // last chapter it goes on, slowly, along the route.
+      const end = finaleShot(aspect, state.size.height);
+      const angles = (x: number, y: number, z: number) => [Math.atan2(x, -z), Math.atan2(y, Math.hypot(x, z)), Math.hypot(x, y, z)] as const;
+      const a = angles(now.look.x - to.x, now.look.y - to.y, now.look.z - to.z);
+      const b = angles(end.lookX - end.x, end.lookY - end.y, end.lookZ - end.z);
+      const [yaw, pitch, reach] = [0, 1, 2].map((k) => THREE.MathUtils.lerp(a[k]!, b[k]!, back)) as [number, number, number];
+      to.lerp(FINAL.set(end.x, end.y, end.z), back);
+      if (!still) to.x -= 1.2 * smoothstep(CRANE.to, CHAPTERS.length, c);
+      now.look.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(reach).add(to);
+    }
+    // The pointer and the breath move the camera across its view: along x from the side, along z from the end.
+    const across = px + sway;
+    cam.position.x = ease(cam.position.x, to.x + across * (1 - back));
+    cam.position.y = ease(cam.position.y, to.y + py);
+    cam.position.z = ease(cam.position.z, to.z - across * back);
     // On the ride the look point is near, so what is left of the lag must move it too, or it would swing the view.
-    const look = poses.aim.copy(cam.position).sub(now.at).multiplyScalar(hold).add(now.look);
-    look.x -= px * 0.4;
+    const look = poses.aim.copy(cam.position).sub(to).multiplyScalar(hold).add(now.look);
+    look.x -= px * 0.4 * (1 - back);
     cam.lookAt(look);
     if (cam.fov !== now.fov) {
       cam.fov = now.fov;
@@ -227,22 +262,29 @@ function Director({
     }
 
     const fog = scene.fog as THREE.Fog | null;
-    if (fog) fog.near = cam.position.z + 4;
-    if (fog) fog.far = cam.position.z + 60;
+    // Along the route the fog reaches much further, so the lit stations fade one after the other.
+    if (fog) fog.near = THREE.MathUtils.lerp(cam.position.z + 4, 26, back);
+    if (fog) fog.far = THREE.MathUtils.lerp(cam.position.z + 60, 150, back);
     if (fog) fog.color.copy(arc.horizon);
 
     // The moonlight comes from the moon of the sky dome, and its shadow box stands over the shot.
     // It follows the shot, not the pointer: a shadow map that slides with every move of the mouse makes its edges crawl.
-    moon.current.target.position.set(shot.lookX + dolly.x, 0, 0);
+    moon.current.target.position.set(THREE.MathUtils.lerp(shot.lookX + dolly.x, FOREGROUND, back), 0, 0);
     moon.current.position.copy(moon.current.target.position).addScaledVector(MOON_DIR, 40);
     moon.current.target.updateMatrixWorld();
+    // From the end the moon stands beside the ghost, and its light runs along the sheet: more room, or the sheet throws a
+    // ragged shadow on itself.
+    moon.current.shadow.normalBias = 0.04 + 0.26 * back;
     // The focus stands between the props and the captions behind them, so both stay sharp and only the far sky softens.
     // In the last two chapters a phone stands near the camera (HERO in Stations.tsx): the focus comes forward to the
     // middle between it and the caption, and reaches as far as both, however far this screen makes the camera back off.
-    const hero = smoothstep(6.8, 7.2, chapter.current);
+    const hero = smoothstep(6.8, 7.2, c) * (1 - smoothstep(0, 0.35, back));
     const reach = (cam.position.z - PHONE_NEAR + CAPTION_BACK) / 2;
-    focus.current?.target?.set(look.x, look.y - 1.5 * free, THREE.MathUtils.lerp(look.z - 3 * free, reach - CAPTION_BACK, hero));
+    const focal = focus.current?.target;
+    focal?.set(look.x, look.y - 1.5 * free, THREE.MathUtils.lerp(look.z - 3 * free, reach - CAPTION_BACK, hero));
     if (focus.current) focus.current.cocMaterial.worldFocusRange = THREE.MathUtils.lerp(FOCUS_RANGE, Math.max(FOCUS_RANGE, reach * 2.6), hero);
+    // From the end it stands between the ghost and the first stations, and only the far end of the route softens.
+    focal?.lerp(FINAL.copy(look).sub(cam.position).setLength(30).add(cam.position), back);
   });
 
   return (
@@ -411,6 +453,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
               <Dust />
               <Mist />
               <Cable />
+              <Finale />
               <Bursts />
               <Captions onTitle={(text) => void (title.current = text)} />
               <RipStation />

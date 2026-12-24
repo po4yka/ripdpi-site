@@ -5,7 +5,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import { opening } from "~/story/opening";
 import { followFront, reached, SKY_FRONT } from "./front";
-import { hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
+import { arc, hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
 import { Shadow } from "./Ghost";
 import { ride } from "./ride";
 import { normalMap } from "./shapes";
@@ -589,6 +589,8 @@ export function Mist() {
       // The bands are flat and face the side-on camera: from the ride they are beams on the ground.
       m.opacity = layers[i]!.o * (1 - ride.on);
       m.map.offset.x = time.current * layers[i]!.speed;
+      // Seen along the route a band is a grey streak.
+      m.opacity = layers[i]!.o * (1 - arc.finale);
     });
   });
   return (
@@ -618,7 +620,7 @@ const CLIPS = Math.floor((TO - FROM) / CLIP_STEP);
 const size = new THREE.Vector3();
 const SPAN = 48;
 // Behind the props: the ground in front of them is under the foot of the frame.
-const CABLE_Z = -1.6;
+export const CABLE_Z = -1.6;
 const CABLE_FRONT = followFront({ lit: true });
 
 /**
@@ -629,6 +631,7 @@ export function Cable() {
   const palette = usePalette();
   const time = useSceneTime();
   const { ink } = useMaterials();
+  const core = useRef<THREE.Mesh>(null!);
   const packets = useRef<THREE.InstancedMesh>(null!);
   const clips = useRef<THREE.InstancedMesh>(null!);
   const m = useMemo(() => new THREE.Matrix4(), []);
@@ -638,7 +641,10 @@ export function Cable() {
   }, [m]);
   useFrame(({ camera }) => {
     // The packets keep their places in the world; only the stretch near the camera is drawn.
-    const from = camera.position.x - SPAN / 2;
+    // At the end the camera looks back along the route, so the stretch lies before it.
+    const from = camera.position.x - SPAN * (0.5 + 0.5 * arc.finale);
+    // Thicker there, or the far cable is thinner than a pixel and breaks up.
+    core.current.scale.set(1 + arc.finale, 1, 1 + arc.finale);
     for (let i = 0; i < PACKETS; i++) {
       const run = time.current * 5 + (i * SPAN) / PACKETS - from;
       const x = from + (((run % SPAN) + SPAN) % SPAN);
@@ -651,7 +657,7 @@ export function Cable() {
   return (
     <group userData={{ noShadow: true }}>
       {/* The cable lies in clips of iron. Its core carries the light. */}
-      <mesh position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
+      <mesh ref={core} position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
         <cylinderGeometry args={[0.045, 0.045, TO - FROM, 10]} />
         <meshBasicMaterial color={palette.ink} {...CABLE_FRONT} />
       </mesh>

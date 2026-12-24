@@ -3,7 +3,7 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { opening } from "~/story/opening";
-import { pointer, radialTexture, smoothstep, toPointer, usePalette, useSceneTime } from "./kit";
+import { arc, pointer, radialTexture, smoothstep, toPointer, usePalette, useSceneTime } from "./kit";
 import { EYES } from "./outline";
 import { sheetGeometry } from "./sheet";
 import { beam, BEAM_GLSL } from "./xray";
@@ -18,6 +18,9 @@ const EYES_Y = EYES.y;
 /** The sheet's own light, and the light it throws on the ground. */
 const SHINE = 0.18;
 const LAMP = 5;
+
+/** A quarter turn, less the little that the last camera stands in front of the route. */
+const FACE_BACK = 1.38;
 
 const ghostKey = () => "ghost";
 const scannedKey = () => "ghost-scanned";
@@ -176,6 +179,8 @@ export function Ghost({
 
     group.current.position.copy(s.position);
     group.current.scale.setScalar(s.scale);
+    // At the end every ghost turns with the camera, to the reader who looks back along the route.
+    group.current.rotation.y = arc.finale * FACE_BACK;
     body.current.position.y = s.still ? 0 : Math.sin(t * 1.7 + id * 2.1) * 0.17;
     body.current.rotation.z = -lag * 0.14;
     body.current.scale.set(1 + speed * 0.05, 1 - speed * 0.05, 1);
@@ -222,7 +227,8 @@ export function Ghost({
   });
 
   return (
-    <group ref={group}>
+    // Only the ghost of the night, which glows, stays for the last shot: the others would stand in the river.
+    <group ref={group} userData={{ leaves: glow === 0 }}>
       <group ref={body}>
         {/* The ghost's own pale aura, and the signal glow of the night ghost. */}
         {!small && (

@@ -101,7 +101,7 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
         )}
         {chapter.id === "get" && (
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
-          <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
+          <div data-interactive data-words className="pointer-events-auto flex flex-col items-start gap-6">
             <DownloadButton />
             <p className="night-plate font-mono text-sm leading-relaxed text-night-light/80 max-[359px]:mr-8 max-[359px]:text-xs [@media(max-height:500px)]:max-w-[36ch]">
               For arm64 phones, almost all since 2017 ·{" "}

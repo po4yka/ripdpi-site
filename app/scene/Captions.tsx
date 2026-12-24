@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { CHAPTERS } from "~/story/chapters";
 import { opening } from "~/story/opening";
 import { chapterShown } from "~/story/progress";
-import { DEPTH, FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "./captionLayout";
+import { FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "./captionLayout";
 import { smoothstep, useChapter, usePalette } from "./kit";
 import { MOON_EDGE } from "./Scenery";
 import { dolly, FOV, shotAt } from "./shots";
@@ -33,7 +33,7 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
     // On a portrait screen the moon stands over the captions, not beside them.
     const moon = aspect > 1 ? MOON_EDGE : undefined;
     return CHAPTERS.map((ch, i) =>
-      layoutCaption(ch.caption, shotAt(i, aspect), { ...size, fov: FOV, left, moon }, i ? PUSHES : FIRST_PUSHES),
+      layoutCaption(ch.caption, shotAt(i, aspect, size.height), { ...size, fov: FOV, left, moon }, i ? PUSHES : FIRST_PUSHES),
     );
   }, [size, aspect]);
 
@@ -57,7 +57,7 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
   return (
     <group userData={{ noShadow: true }}>
       {CHAPTERS.map((ch, i) => {
-        const { text, x, y, fontSize } = layout[i]!;
+        const { text, x, y, z, turn, fontSize } = layout[i]!;
         return (
           <Text
             key={ch.id}
@@ -66,7 +66,8 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
             fontSize={fontSize}
             lineHeight={LINE_HEIGHT}
             letterSpacing={LETTER_SPACING}
-            position={[x, y, DEPTH]}
+            position={[x, y, z]}
+            quaternion={turn}
             anchorX="left"
             anchorY="middle"
             color={color}

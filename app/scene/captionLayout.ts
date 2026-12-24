@@ -6,6 +6,8 @@ import { backOff, cameraAt, type Clear, type Shot } from "./shots";
 export const DEPTH = -4.5;
 export const LINE_HEIGHT = 0.92;
 export const LETTER_SPACING = -0.045;
+/** How far from the last camera its caption stands: behind the night ghost, before the first station. */
+const FINALE_DEPTH = 26;
 /** The foot of the page header and a gap, in CSS pixels: a caption starts under it. */
 const HEADER = 84;
 /** Type smaller than this, in CSS pixels, does not read: the caption takes the room of the props instead. */
@@ -14,9 +16,12 @@ const SMALLEST = 16;
 export interface CaptionLayout {
   /** The caption with its line breaks. */
   text: string;
-  /** The left edge and the middle of the block, on the plane at `DEPTH`. */
+  /** The left edge and the middle of the block: on the plane at `DEPTH`, or in the last shot square to its view. */
   x: number;
   y: number;
+  z: number;
+  /** How the block is turned, in the last shot. */
+  turn?: THREE.Quaternion;
   fontSize: number;
 }
 
@@ -95,6 +100,32 @@ export function captionCameras(shot: Shot, aspect: number, fov: number, pushes: 
   });
 }
 
+/** The camera of the last shot, which looks along the route and takes no `backOff`. */
+export function finaleCamera(shot: Shot, aspect: number, fov: number): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(fov, aspect);
+  camera.position.set(shot.x, shot.y, shot.z);
+  camera.lookAt(shot.lookX, shot.lookY, shot.lookZ!);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+/** The caption of the last shot stands square to that view, in its own frame, between the header and the middle. */
+function layoutFinale(caption: string, shot: Shot, frame: Frame): CaptionLayout {
+  const camera = finaleCamera(shot, frame.width / frame.height, frame.fov);
+  const height = 2 * FINALE_DEPTH * Math.tan(THREE.MathUtils.degToRad(frame.fov / 2));
+  const pixel = height / frame.height;
+  // The camera goes on along the route, which spreads the frame a little: the block keeps off its edges by that much.
+  const spread = 1.08;
+  const width = pixel * frame.width;
+  const left = (pixel * frame.left - width / 2) / spread;
+  const right = (width / 2 - pixel * Math.min(frame.left, 32)) / spread;
+  const top = (height / 2 - pixel * HEADER) / spread;
+  const { fontSize, lines } = fit(caption, right - left, top, Math.min(height * 0.17, width * 0.12));
+  const half = (lines.length * LINE_HEIGHT * fontSize) / 2;
+  const at = new THREE.Vector3(left, Math.min(height * (shot.caption ?? 0.27), top - half), -FINALE_DEPTH).applyMatrix4(camera.matrixWorld);
+  return { text: lines.join("\n"), x: at.x, y: at.y, z: at.z, turn: camera.quaternion.clone(), fontSize };
+}
+
 /**
  * Where a caption stands, so that all of it is in the frame and clear of the props for as long as it shows. The
  * edges come from the camera of the shot itself: a shot may turn or tilt, so the edges of the frame are not at the
@@ -102,6 +133,7 @@ export function captionCameras(shot: Shot, aspect: number, fov: number, pushes: 
  * end of its push in, as shares of the shot's own.
  */
 export function layoutCaption(caption: string, shot: Shot, frame: Frame, pushes: readonly number[]): CaptionLayout {
+  if (shot.lookZ !== undefined) return layoutFinale(caption, shot, frame);
   const aspect = frame.width / frame.height;
   const far = backOff(aspect);
   const cameras = captionCameras(shot, aspect, frame.fov, pushes);
@@ -142,5 +174,5 @@ export function layoutCaption(caption: string, shot: Shot, frame: Frame, pushes:
   const { foot, fontSize, lines } = readable ? best : { foot: low, ...fit(caption, end - left, top - low, largest) };
   const half = (lines.length * LINE_HEIGHT * fontSize) / 2;
   const y = Math.min(top - half, Math.max(foot + half, shot.lookY + frameHeight * (shot.caption ?? 0.27)));
-  return { text: lines.join("\n"), x: left, y, fontSize };
+  return { text: lines.join("\n"), x: left, y, z: DEPTH, fontSize };
 }

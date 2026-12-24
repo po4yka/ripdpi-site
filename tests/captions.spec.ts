@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as THREE from "three";
 
-import { DEPTH, ems, FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "../app/scene/captionLayout";
+import { ems, FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "../app/scene/captionLayout";
 import { MOON_EDGE } from "../app/scene/Scenery";
 import { backOff, type Shot, shotAt } from "../app/scene/shots";
 import { CHAPTERS } from "../app/story/chapters";
@@ -28,10 +28,24 @@ const SCREENS = [
 function director(shot: Shot, aspect: number, push: number): THREE.PerspectiveCamera {
   const far = backOff(aspect);
   const camera = new THREE.PerspectiveCamera(FOV, aspect);
-  camera.position.set(shot.x, shot.y + (far - 1) * 1.6, shot.z * push * far);
-  camera.lookAt(shot.lookX, shot.lookY + (far - 1) * 0.8, 0);
+  if (shot.lookZ === undefined) {
+    camera.position.set(shot.x, shot.y + (far - 1) * 1.6, shot.z * push * far);
+    camera.lookAt(shot.lookX, shot.lookY + (far - 1) * 0.8, 0);
+  } else {
+    // The last shot looks along the route, and goes on by up to 1.2.
+    camera.position.set(shot.x, shot.y, shot.z);
+    camera.lookAt(shot.lookX, shot.lookY, shot.lookZ);
+    camera.position.x -= 12 * (1 - push);
+  }
   camera.updateMatrixWorld();
   return camera;
+}
+
+/** A point of a caption's block, from the middle of its left edge, in the world. */
+function onBlock({ x, y, z, turn }: { x: number; y: number; z: number; turn?: THREE.Quaternion }, right: number, up: number): [number, number, number] {
+  const p = new THREE.Vector3(right, up, 0);
+  if (turn) p.applyQuaternion(turn);
+  return p.add(new THREE.Vector3(x, y, z)).toArray();
 }
 
 /** The layout of chapter `i` with the inputs that `Captions` gives it. */
@@ -39,7 +53,7 @@ function layoutOf(i: number, width: number, height: number, left: number) {
   const aspect = width / height;
   const pushes = i ? PUSHES : FIRST_PUSHES;
   const moon = aspect > 1 ? MOON_EDGE : undefined;
-  const shot = shotAt(i, aspect);
+  const shot = shotAt(i, aspect, height);
   return { shot, pushes, moon, ...layoutCaption(CHAPTERS[i]!.caption, shot, { width, height, fov: FOV, left, moon }, pushes) };
 }
 
@@ -47,10 +61,10 @@ for (const [width, height, left] of SCREENS) {
   test(`every caption is inside the frame and clear of the props at ${width}x${height}`, () => {
     const aspect = width / height;
     CHAPTERS.forEach((chapter, i) => {
-      const { shot, pushes, moon, text, x, y, fontSize } = layoutOf(i, width, height, left);
+      const { shot, pushes, moon, text, fontSize, ...place } = layoutOf(i, width, height, left);
       const lines = text.split("\n");
       const half = (lines.length * LINE_HEIGHT * fontSize) / 2;
-      const right = x + Math.max(...lines.map(ems)) * fontSize;
+      const wide = Math.max(...lines.map(ems)) * fontSize;
       expect(text.replaceAll("\n", " ")).toBe(chapter.caption);
       expect(fontSize, chapter.id).toBeGreaterThan(0);
       for (const push of [pushes[0]!, (pushes[0]! + pushes[1]!) / 2, pushes[1]!]) {
@@ -59,7 +73,7 @@ for (const [width, height, left] of SCREENS) {
           const p = new THREE.Vector3(px, py, pz).project(camera);
           return { x: ((p.x + 1) / 2) * width, y: ((1 - p.y) / 2) * height };
         };
-        const corners = [x, right].flatMap((px) => [y - half, y + half].map((py) => onScreen(px, py, DEPTH)));
+        const corners = [0, wide].flatMap((px) => [-half, half].map((py) => onScreen(...onBlock(place, px, py))));
         for (const corner of corners) {
           expect(corner.x, chapter.id).toBeGreaterThanOrEqual(left - 1);
           expect(corner.x, chapter.id).toBeLessThanOrEqual(width - 16);
@@ -67,10 +81,10 @@ for (const [width, height, left] of SCREENS) {
           expect(corner.y, chapter.id).toBeGreaterThanOrEqual(80);
           expect(corner.y, chapter.id).toBeLessThanOrEqual(height * 0.6);
         }
-        if (moon) {
+        if (moon && !place.turn) {
           // Where the line of sight to the moon's edge meets the plane of the caption.
-          const edge = camera.position.x + (moon.x * (camera.position.z - DEPTH)) / -moon.z;
-          expect(right, `${chapter.id} runs into the moon`).toBeLessThanOrEqual(edge + 0.01);
+          const edge = camera.position.x + (moon.x * (camera.position.z - place.z)) / -moon.z;
+          expect(place.x + wide, `${chapter.id} runs into the moon`).toBeLessThanOrEqual(edge + 0.01);
         }
         // Clear of the props in at least one of the ways that the shot names.
         const clear = (shot.clear ?? [{}]).some(({ leftOf, above }) => {
@@ -100,16 +114,16 @@ test("a caption stays readable and in the frame on a page zoomed so far in that 
     [320, 256, 20],
   ] as const) {
     CHAPTERS.forEach((chapter, i) => {
-      const { shot, pushes, text, x, y, fontSize } = layoutOf(i, width, height, left);
+      const { shot, pushes, text, fontSize, ...place } = layoutOf(i, width, height, left);
       const lines = text.split("\n");
       const half = (lines.length * LINE_HEIGHT * fontSize) / 2;
-      const right = x + Math.max(...lines.map(ems)) * fontSize;
+      const wide = Math.max(...lines.map(ems)) * fontSize;
       for (const push of pushes) {
         const camera = director(shot, width / height, push);
-        const project = (px: number, py: number) => new THREE.Vector3(px, py, DEPTH).project(camera);
-        const pixels = ((project(x, y).y - project(x, y - fontSize).y) / 2) * height;
+        const project = (px: number, py: number) => new THREE.Vector3(...onBlock(place, px, py)).project(camera);
+        const pixels = ((project(0, 0).y - project(0, -fontSize).y) / 2) * height;
         expect(pixels, `${chapter.id} at ${width}x${height}`).toBeGreaterThanOrEqual(14);
-        for (const p of [project(x, y + half), project(right, y + half), project(x, y - half), project(right, y - half)]) {
+        for (const p of [project(0, half), project(wide, half), project(0, -half), project(wide, -half)]) {
           expect(Math.abs(p.x), chapter.id).toBeLessThanOrEqual(1);
           expect(p.y, chapter.id).toBeGreaterThanOrEqual(-1);
           expect(((1 - p.y) / 2) * height, chapter.id).toBeGreaterThanOrEqual(80);

@@ -1,6 +1,6 @@
 import { CHAPTERS } from "~/story/chapters";
 import { SHEET, SHEET_HALF_WIDTH, SHEET_HEM } from "~/story/ghost";
-import { cameraAt, FOV, shotAt } from "./shots";
+import { cameraAt, FOV, sideShot } from "./shots";
 
 // No three.js here: the page places the drawn mark before the scene loads.
 
@@ -29,7 +29,7 @@ export interface Outline {
 
 /** The first camera of the story, as a map from the world to the pixels of a frame of this size. */
 function firstCamera(width: number, height: number): (x: number, y: number, z: number) => Point {
-  const cam = cameraAt(shotAt(0, width / height), width / height);
+  const cam = cameraAt(sideShot(0, width / height), width / height);
   const [dx, dy, dz] = [cam.lookX - cam.x, cam.lookY - cam.y, -cam.z];
   const flat = Math.hypot(dx, dz);
   const long = Math.hypot(flat, dy);

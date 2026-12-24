@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { Shadow } from "./Ghost";
-import { hash, noiseTexture, since, useMaterials, usePalette, useSceneTime } from "./kit";
+import { arc, hash, noiseTexture, since, useMaterials, usePalette, useSceneTime } from "./kit";
 import { block, merged, rod, toned } from "./shapes";
 import { FONT } from "./Tomb";
 
@@ -183,6 +183,8 @@ export function Gate({
     wasOpen.current = passed;
     const age = since(t, popped.current);
     lamp.current.scale.setScalar(passed ? 1 + Math.exp(-age * 7) * Math.sin(age * 18) * 0.35 : 1);
+    // It turns to the reader who looks back at it from the end of the route.
+    lamp.current.rotation.y = LAMP_TURN + (2 - LAMP_TURN) * arc.finale;
     face.current.color.copy(dull).lerp(palette.dangerGlow, refused).lerp(palette.signalGlow, clear);
     if (label.current) label.current.fillOpacity = passed ? 0 : 1 - Math.max(looks, refused);
     // The eye opens and blinks slowly.
@@ -216,7 +218,7 @@ export function Gate({
         <mesh position={[0, 0, 0.18]} material={ink}>
           <torusGeometry args={[0.47, 0.05, 10, 40]} />
         </mesh>
-        <mesh position={[0, 0, 0.185]} userData={{ noShadow: true }}>
+        <mesh position={[0, 0, 0.185]} userData={{ noShadow: true, far: true }}>
           <circleGeometry args={[0.45, 40]} />
           <meshBasicMaterial ref={face} color={dull} />
         </mesh>
