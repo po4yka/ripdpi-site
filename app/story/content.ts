@@ -6,21 +6,21 @@ export const FEATURES = [
     title: "Find where the path fails",
     text: "Scans run probes against your network and the sites you name, and show what fails and where.",
     image: "/screens/diagnostics.webp",
-    alt: "The Diagnostics screen of RIPDPI: a completed scan with 20 probes and their results.",
+    alt: "The Diagnostics screen of RIPDPI: the results of a scan, with a DNS lookup of google.com marked for review.",
   },
   {
     id: "connection",
     title: "Fix it on the device",
     text: "VPN mode routes the device's traffic through a local bridge on the phone. Proxy mode gives a SOCKS5 proxy on localhost. Packet strategies are applied on the device, and the core path needs no root.",
     image: "/screens/status.webp",
-    alt: "The Status screen of RIPDPI: connected through the local VPN, with connection measurements.",
+    alt: "The Status screen of RIPDPI: connected through the local VPN with the packet split strategy.",
   },
   {
     id: "dns",
     title: "Seal the names",
     text: "Encrypted DNS over DoH, DoT, DNSCrypt or DoQ, with the built-in resolvers or your own endpoint.",
     image: "/screens/dns.webp",
-    alt: "The DNS settings screen of RIPDPI: a custom DNS-over-HTTPS endpoint with bootstrap addresses.",
+    alt: "The DNS settings screen of RIPDPI: Cloudflare over DNS-over-HTTPS is the active resolver.",
   },
 ] as const;
 
