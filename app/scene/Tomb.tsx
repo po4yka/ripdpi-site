@@ -8,6 +8,10 @@ import { block, crackGeometry, growCrack } from "./shapes";
 
 /** Weathered granite, shared by every stone: the noise takes a million sines to draw, so it is drawn once. */
 let granite: THREE.CanvasTexture | undefined;
+export function graniteGrain(): THREE.CanvasTexture {
+  if (!granite) (granite = noiseTexture(256, 8, 5, 0.3)).repeat.set(0.6, 0.6);
+  return granite;
+}
 
 export const TOMB_W = 5;
 export const TOMB_H = 6.3;
@@ -132,8 +136,7 @@ function tombShapes(palette: Palette) {
 export function Tomb({ state, x = 0, z = 0 }: { state: { current: TombState }; x?: number; z?: number }) {
   const palette = usePalette();
   const shapes = useMemo(() => tombShapes(palette), [palette]);
-  const grain = (granite ??= noiseTexture(256, 8, 5, 0.3));
-  granite.repeat.set(0.6, 0.6);
+  const grain = graniteGrain();
   // Weathered granite: grain in the colour and in the surface.
   const [rock, cut] = useMemo(
     () => [0, 1].map(() => new THREE.MeshStandardMaterial({ color: palette.stone, map: grain, bumpMap: grain, bumpScale: 4, roughness: 0.92 })) as [

@@ -230,7 +230,10 @@ function FirstFrame({ onReady }: { onReady: () => void }) {
 function DemandBridge() {
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
-    story.invalidate = invalidate;
+    // Three frames: a prop reads what its station set in the frame before, a part of a prop one later, and a jump of the
+    // scroll asks only once. The first ones settle a scene that was paused on the move.
+    story.invalidate = () => invalidate(3);
+    story.invalidate();
     return () => {
       story.invalidate = undefined;
     };
