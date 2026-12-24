@@ -10,6 +10,8 @@ import { Details, Footer } from "~/story/Details";
 import { Drawing } from "~/story/Drawings";
 import { FAQ } from "~/story/content";
 import { Mark } from "~/story/Mark";
+import { PhoneCode, ReleaseLine } from "~/story/Release";
+import { DOWNLOAD_URL, RELEASE } from "~/story/release-data";
 import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -90,9 +92,10 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
         )}
         {chapter.id === "get" && (
           // Hidden, not only clear, until its chapter: links nobody can see must not take focus or clicks.
-          <div data-interactive className="pointer-events-auto flex flex-col items-start gap-6">
+          <div data-interactive className="pointer-events-auto flex items-end gap-12">
+          <div className="flex flex-col items-start gap-4 md:gap-6">
             <a
-              href={APK_URL}
+              href={DOWNLOAD_URL}
               className="group/cta flex items-center gap-5 bg-signal-night py-5 pr-7 pl-8 font-mono text-base font-medium tracking-wide text-night uppercase transition-[filter,scale] duration-(--duration-quick) ease-(--ease-standard) hover:brightness-110 active:scale-[0.96] sm:text-lg"
             >
               Download for Android
@@ -100,17 +103,20 @@ function Caption({ chapter, first, inScene }: { chapter: Chapter; first: boolean
                 ↓
               </span>
             </a>
+            <ReleaseLine />
             <p className="font-mono text-sm leading-relaxed opacity-80">
               For arm64 phones, almost all since 2017 ·{" "}
               <a href={RELEASES_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 other builds
               </a>
               <br />
-              Android 8.1+ · AGPL-3.0 ·{" "}
+              Android 8.1+ · {RELEASE ? RELEASE.license && `${RELEASE.license} · ` : "AGPL-3.0 · "}
               <a href={REPO_URL} className="underline decoration-current/40 underline-offset-4 hover:decoration-current">
                 source code
               </a>
             </p>
+          </div>
+          <PhoneCode />
           </div>
         )}
       </div>

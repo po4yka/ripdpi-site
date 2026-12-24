@@ -76,7 +76,7 @@ npm run dev
 | Script | Does |
 | --- | --- |
 | `npm run dev` | Starts the local dev server |
-| `npm run build` | Builds `build/client/` and writes the CSP hashes |
+| `npm run build` | Reads the latest app release, builds `build/client/` and writes the CSP hashes |
 | `npm run preview` | Serves the build with Vite |
 | `npm run typecheck` | Generates route types and runs `tsc` |
 | `npm run lint` | Runs ESLint |
@@ -98,7 +98,7 @@ app/
   lib/environment.ts WebGL and reduced-motion hooks (safe prerender values)
   styles/tokens.css  design tokens from the app theme
 public/              headers, favicon, Open Graph image, robots, sitemap, llms.txt
-scripts/             build-time CSP hashing
+scripts/             build-time CSP hashing, release facts and QR code
 ```
 
 ## Deploy
