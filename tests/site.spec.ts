@@ -189,7 +189,8 @@ for (const [width, height] of [[1440, 900], [1280, 640], [844, 390], [390, 844],
     const words = await box("[data-opening]");
     const title = await page.locator("h1").evaluate((h1) => {
       const range = document.createRange();
-      range.selectNodeContents(h1);
+      // The letters, not the block around them, which is as wide as the page.
+      range.selectNodeContents(h1.querySelector("[data-title]")!);
       const { right, bottom } = range.getBoundingClientRect();
       return { right, bottom };
     });
