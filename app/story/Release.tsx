@@ -106,7 +106,7 @@ export function TrustPlate() {
 export function ReleaseLine() {
   if (!RELEASE) return null;
   return (
-    <div data-release-line className={`${PLATE} px-5 pt-3 pb-1 [@media(max-height:500px)]:hidden`}>
+    <div data-release-line className={`${PLATE} px-5 pt-3 pb-1 max-[359px]:mr-8 max-[359px]:px-3 max-[359px]:pt-2 max-[359px]:text-xs [@media(max-height:500px)]:hidden`}>
       <p className="tabular-nums">
         {RELEASE.tag} · {date.format(new Date(RELEASE.published))} · {megabytes(RELEASE.size)}
       </p>

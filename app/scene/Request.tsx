@@ -292,7 +292,7 @@ export function LostRequest({ x, side, tall, found }: { x: number; side: number;
       <RoundedBox args={[side, side, side]} radius={0.07} smoothness={3} position={[0, side * 0.55, 0]} rotation={[0, 0.5, 0.12]}>
         <meshStandardMaterial ref={paint} color={palette.danger} roughness={0.8} />
       </RoundedBox>
-      <NameTag tag={tag} position={tall ? [-0.8, 0.3, 0.75] : [-side / 2 - 1.47, 0.68, 0]} />
+      <NameTag tag={tag} position={tall ? [-0.4, 0.3, 0.75] : [-side / 2 - 1.47, 0.68, 0]} />
     </group>
   );
 }

@@ -36,7 +36,7 @@ export interface Shot {
 /** The vertical field of view of every shot. The ride through the tunnel widens it for a moment. */
 export const FOV = 42;
 
-const SHOTS: Record<string, Shot> = {
+const SHOTS: Partial<Record<string, Shot>> = {
   rip: { x: 1.6, y: 1.5, z: 12.5, lookX: 1.4, lookY: 4.3 },
   wall: { x: -0.5, y: 1.8, z: 15, lookX: 0.5, lookY: 4.4 },
   checkpoint: { x: 1, y: 1.6, z: 13.5, lookX: 0.4, lookY: 3.6 },
@@ -171,11 +171,12 @@ export function cameraAt(shot: Pick<Shot, "x" | "y" | "z" | "lookX" | "lookY">, 
   const far = backOff(aspect);
   return { x: shot.x, y: shot.y + (far - 1) * 1.6, z: shot.z * far, lookX: shot.lookX, lookY: shot.lookY + (far - 1) * 0.8 };
 }
+
 /** How far the camera has moved along the road at story position `c`. It gives the place back on the way to the next station. */
 export function travelAt(c: number, aspect: number): number {
   const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(c)));
   const id = CHAPTERS[i]!.id;
-  const travel = (aspect > 1 ? WIDE : TALL)[id]?.travel ?? SHOTS[id]!.travel ?? 0;
+  const travel = (aspect > 1 ? WIDE : TALL)[id]?.travel ?? SHOTS[id]?.travel ?? 0;
   if (!travel) return 0;
   // Three moves with a rest after each: at the second barrier, at the third and at the globe.
   const p = c - i;
