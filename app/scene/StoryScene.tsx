@@ -81,6 +81,7 @@ function Director({
   const look = useMemo(() => new THREE.Vector3(), []);
   const lastPointer = useMemo(() => new THREE.Vector2(), []);
   const started = useRef(false);
+  const drift = useRef({ px: 0, py: 0, sway: 0 });
 
   useEffect(() => {
     scene.add(moon.current.target);
@@ -114,11 +115,11 @@ function Director({
     const aspect = state.size.width / state.size.height;
     const shot = lerpShot(chapter.current, aspect);
     const cam = state.camera;
-    const px = animate ? state.pointer.x * 0.5 : 0;
-    const py = animate ? state.pointer.y * 0.25 : 0;
     const far = backOff(aspect);
-    // A slow breath of the camera keeps the frame alive while the reader stops scrolling.
-    const sway = animate ? Math.sin(clock.current * 0.25) * 0.15 : 0;
+    // The pointer moves the camera a little, and a slow breath keeps the frame alive while the reader stops
+    // scrolling. A paused scene keeps the last of both, so the camera does not jump; reduced motion has neither.
+    if (animate) drift.current = { px: state.pointer.x * 0.5, py: state.pointer.y * 0.25, sway: Math.sin(clock.current * 0.25) * 0.15 };
+    const { px, py, sway } = drift.current;
     // Under reduced motion a frame is drawn only on scroll, so the camera goes straight to its place instead of
     // easing there over frames that never come.
     // The first frame does the same, so a page that opens in mid-story or on a tall screen does not fly in from
@@ -217,15 +218,24 @@ function DemandBridge() {
   return null;
 }
 
-export default function StoryScene({ animate, onReady, onLost }: { animate: boolean; onReady: () => void; onLost: () => void }) {
+interface StorySceneProps {
+  /** False while the scene draws only on scroll: under reduced motion, or when the reader paused it. */
+  animate: boolean;
+  /** Reduced motion: the clock stands at the still picture. A pause keeps the clock where it stopped. */
+  still: boolean;
+  onReady: () => void;
+  onLost: () => void;
+}
+
+export default function StoryScene({ animate, still, onReady, onLost }: StorySceneProps) {
   const palette = useMemo(() => makePalette(), []);
   const chapter = useRef(chapterPosition(story.progress));
   // Under reduced motion the time stands still, so it stands at a moment that tells the story: a packet stopped
   // at the wall, ghosts on both sides of it, every eye open.
-  const clock = useRef(animate ? 0 : STILL);
+  const clock = useRef(still ? STILL : 0);
   useEffect(() => {
-    if (!animate) clock.current = STILL;
-  }, [animate]);
+    if (still) clock.current = STILL;
+  }, [still]);
   const focus = useRef<DepthOfFieldEffect | null>(null);
   const [level, setLevel] = useState(startLevel);
   const quality = QUALITY[level]!;

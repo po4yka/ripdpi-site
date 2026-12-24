@@ -6,6 +6,11 @@ interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.hostname === "www.ripdpi.dev") {
+      url.hostname = "ripdpi.dev";
+      return Response.redirect(url.href, 301);
+    }
     const markdown = /\btext\/markdown\b/i.test(request.headers.get("Accept") ?? "");
     const asset = markdown ? new Request(new URL("/index.md", request.url), request) : request;
     const served = await env.ASSETS.fetch(asset);

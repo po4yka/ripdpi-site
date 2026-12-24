@@ -35,13 +35,16 @@ const SHOTS: Record<string, Shot> = {
  */
 const WIDE: Record<string, Partial<Shot>> = {
   rip: { caption: 0.4 },
-  wall: { captionWidth: 0.38 },
-  checkpoint: { x: -2, lookX: -2.6, captionWidth: 0.36 },
+  wall: { captionWidth: 0.33 },
+  checkpoint: { x: -2, lookX: -2.6, captionWidth: 0.32 },
+  // On two lines the words end before the moon, and the ghost stands right of the second.
+  trouble: { captionWidth: 0.45 },
   // The ghost that taps stands left of the device, nearer the camera: the shot turns left to keep all of it.
-  connect: { x: -1.2, lookX: -0.7 },
+  connect: { x: -1.2, lookX: -0.7, caption: 0.32 },
   // On one line these two run into the moon, so they take two.
   barrier: { captionWidth: 0.6 },
   relay: { captionWidth: 0.6 },
+  night: { caption: 0.31 },
   // The download button stands at the foot of the frame on the left: the stone and the ghost keep to the right of it.
   get: { x: -3.5, lookX: -3.5, z: 22.5 },
 };

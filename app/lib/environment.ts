@@ -31,6 +31,15 @@ export function useHydrated(): boolean {
   );
 }
 
+/** True when the visitor asks for less data: the 3D scene is the heaviest part of the page, so it stays away. */
+export function useSaveData(): boolean {
+  return useSyncExternalStore(
+    noop,
+    () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true,
+    () => false,
+  );
+}
+
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
 function subscribeReduced(onChange: () => void) {

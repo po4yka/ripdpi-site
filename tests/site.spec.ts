@@ -1,0 +1,116 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const APK = /\/releases\/latest\/download\/app-github-release-arm64-v8a\.apk$/;
+
+/** The page without the scene: the line drawings and the headings on screen, and the download in its place. */
+async function expectFallback(page: Page) {
+  await expect(page.locator(".story-drawing")).toHaveCount(8);
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator("h1")).not.toHaveClass(/sr-only/);
+  await expect(page.locator("header").getByRole("link", { name: "Download" })).toHaveAttribute("href", APK);
+}
+
+/** The page runs: the prerendered HTML has no pause button. Before that, the page is the fallback by its nature. */
+const hydrated = (page: Page) => expect(page.getByRole("button", { name: "Pause motion" })).toBeVisible();
+
+/** Opens the page with no scene, for tests of the page itself. */
+async function openWithoutScene(page: Page, path = "/") {
+  await page.route("**/assets/StoryScene-*.js", (route) => route.abort());
+  const refused = page.waitForEvent("requestfailed", (r) => r.url().includes("StoryScene"));
+  await page.goto(path);
+  await refused;
+  await hydrated(page);
+}
+
+/** The scene has drawn a frame: from then on the heading is for screen readers only. */
+const sceneReady = (page: Page) => expect(page.locator("h1")).toHaveClass(/sr-only/, { timeout: 45_000 });
+
+test("a refused WebGL context leaves the line drawings", async ({ page }) => {
+  await page.addInitScript(() => {
+    // The first context is the page's own probe; the scene asks for the second.
+    const original = HTMLCanvasElement.prototype.getContext;
+    let asked = 0;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      if (type.includes("webgl") && asked++ > 0) {
+        document.documentElement.dataset.refused = "";
+        return null;
+      }
+      return original.call(this, type as "2d", ...(rest as []));
+    } as typeof original;
+  });
+  await page.goto("/");
+  await expect(page.locator("html[data-refused]")).toBeAttached({ timeout: 45_000 });
+  await expectFallback(page);
+});
+
+test("a scene chunk that does not load leaves the line drawings", async ({ page }) => {
+  await openWithoutScene(page);
+  await expectFallback(page);
+});
+
+test("a lost WebGL context brings the line drawings back", async ({ page }) => {
+  await page.goto("/");
+  await sceneReady(page);
+  await page.evaluate(() => document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  await expectFallback(page);
+});
+
+test("a visitor who saves data does not get the scene", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  await page.goto("/", { waitUntil: "networkidle" });
+  await hydrated(page);
+  await expectFallback(page);
+  expect(requests.filter((url) => url.includes("StoryScene"))).toEqual([]);
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the words and the download are there", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("h1")).toBeVisible();
+    await expect(page.locator("header").getByRole("link", { name: "Download" })).toHaveAttribute("href", APK);
+  });
+});
+
+test("the pause button holds the scene", async ({ page }) => {
+  await page.goto("/");
+  await sceneReady(page);
+  const holds = async () => {
+    const before = await page.locator("canvas").screenshot();
+    await page.waitForTimeout(1000);
+    return before.equals(await page.locator("canvas").screenshot());
+  };
+  expect(await holds()).toBe(false);
+  await page.getByRole("button", { name: "Pause motion" }).click();
+  await expect(page.getByRole("button", { name: "Play motion" })).toBeVisible();
+  // The last frame and the fades of the page may still be on their way.
+  await expect.poll(holds, { timeout: 30_000 }).toBe(true);
+});
+
+test("quick key presses add up, and the address names the chapter", async ({ page }) => {
+  await openWithoutScene(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[data-rail]").nth(3)).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveURL(/#trouble$/);
+});
+
+test("a shared chapter address opens its chapter", async ({ page }) => {
+  await openWithoutScene(page, "/#relay");
+  await expect(page.locator("[data-rail]").nth(6)).toHaveAttribute("aria-current", "true");
+});
+
+test("the header leads past the story", async ({ page }) => {
+  await openWithoutScene(page);
+  await page.getByRole("link", { name: "Questions" }).click();
+  await expect(page.getByRole("heading", { name: "Questions" })).toBeInViewport();
+});
+
+test("the Worker answers with Markdown and with a real 404", async ({ request }) => {
+  const markdown = await request.get("/", { headers: { Accept: "text/markdown" } });
+  expect(markdown.headers()["content-type"]).toContain("text/markdown");
+  const missing = await request.get("/no-such-page");
+  expect(missing.status()).toBe(404);
+  expect(await missing.text()).toContain("Go to RIPDPI");
+});
