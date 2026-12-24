@@ -9,7 +9,7 @@ import { chapterShown } from "~/story/progress";
 import { DEPTH, FIRST_PUSHES, layoutCaption, LETTER_SPACING, LINE_HEIGHT, PUSHES } from "./captionLayout";
 import { smoothstep, useChapter, usePalette } from "./kit";
 import { MOON_EDGE } from "./Scenery";
-import { shotAt } from "./shots";
+import { dolly, shotAt } from "./shots";
 import { FONT } from "./Tomb";
 
 /** What the page needs from the first caption: its mesh, and its layout in the plane of the text. */
@@ -46,6 +46,8 @@ export function Captions({ onTitle }: { onTitle: (title: TitleText) => void }) {
       const a = i === 0 ? (1 - smoothstep(0.16, 0.28, c)) * opening.words : chapterShown(i, c);
       t.visible = a > 0.005;
       t.fillOpacity = a;
+      // The words keep their place in the frame while the camera follows the action.
+      t.position.x = layout[i]!.x + dolly.x;
       // Rises a little as it comes in, and rises on as it fades. The last one stays, so it stays in its place too:
       // a caption may stand right under the header.
       const leave = i === CHAPTERS.length - 1 ? 0 : smoothstep(0.6, 0.8, c - i);

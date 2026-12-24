@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { Shadow } from "./Ghost";
-import { hash, noiseTexture, since, smoothstep, useMaterials, usePalette, useSceneTime, type Palette } from "./kit";
-import { block, crackGeometry, growCrack, merged, rod, toned } from "./shapes";
+import { hash, noiseTexture, since, useMaterials, usePalette, useSceneTime } from "./kit";
+import { block, merged, rod, toned } from "./shapes";
 import { FONT } from "./Tomb";
 
 /** The size of a barrier: one unit of the app's drawing (BarrierScene.kt) in the world. */
@@ -19,16 +19,14 @@ const DEPTH = 0.92;
 const LAMP_Y = 60.5 * U;
 /** The face of the door stands this far behind the face of the arch. */
 const DOOR_Z = DEPTH / 2 - 0.22;
-export const GATE_H = SPRING + OPEN + RING;
+const GATE_H = SPRING + OPEN + RING;
 /** The lamps stay under the words of the chapter. */
 const SCALE = 0.9;
-
-// The cracks of the app's barrier, in its units: down the door from the top, two branches, and one in the arch.
-const scale = (list: number[]) => Array.from({ length: list.length / 2 }, (_, i): [number, number] => [list[i * 2]! * U, list[i * 2 + 1]! * U]);
-const DOOR_CRACK = scale([2, 47, -4, 36, 3, 27, -3, 17, 2, 8, -2, 0.5]);
-const DOOR_BRANCH_A = scale([3, 27, 9, 22]);
-const DOOR_BRANCH_B = scale([-3, 17, -10, 13]);
-const ARCH_CRACK = scale([-11.4, 27, -14, 33, -11.6, 38, -14.4, 43.5]);
+/** The road runs along x: the gate turns far enough for a packet to go straight through it and not touch the jambs. */
+const TURN = -0.9;
+/** The lamp turns back to the reader. Its middle over the ground, in the world. */
+const LAMP_TURN = 0.55;
+export const GATE_LAMP_Y = LAMP_Y * SCALE;
 
 /** The arch, stone by stone: two jambs of courses, a ring of wedges and its keystone. */
 function archStones(): THREE.BufferGeometry {
@@ -83,50 +81,34 @@ function doorBricks(): THREE.BufferGeometry {
   return merged(parts);
 }
 
-/** The scanner's red line on the door, brightest at its lower edge, with the light it trails above it. */
-function scanTexture(): THREE.Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 4;
-  canvas.height = 64;
-  const g = canvas.getContext("2d")!;
-  const fall = g.createLinearGradient(0, 0, 0, 64);
-  fall.addColorStop(0, "#000");
-  fall.addColorStop(0.86, "#3c3c3c");
-  fall.addColorStop(0.9, "#fff");
-  fall.addColorStop(1, "#fff");
-  g.fillStyle = fall;
-  g.fillRect(0, 0, 4, 64);
-  return new THREE.CanvasTexture(canvas);
-}
-
 /** What the three barriers share. */
-function gateShapes(palette: Palette) {
+function gateShapes() {
   const tick = merged([
     rod(new THREE.Vector3(-0.2, 0, 0), new THREE.Vector3(-0.06, -0.15, 0), 0.036),
     new THREE.SphereGeometry(0.036, 8, 6).translate(-0.06, -0.15, 0),
     rod(new THREE.Vector3(-0.06, -0.15, 0), new THREE.Vector3(0.22, 0.16, 0), 0.036),
   ]);
-  const paper = palette.paper.clone().multiplyScalar(0.9);
-  const edge = palette.stone;
   return {
     arch: archStones(),
     door: doorBricks(),
     tick,
-    cracks: () => [
-      crackGeometry(DOOR_CRACK, 0.13, paper, edge),
-      crackGeometry(DOOR_BRANCH_A, 0.08, paper, edge),
-      crackGeometry(DOOR_BRANCH_B, 0.08, paper, edge),
-      crackGeometry(ARCH_CRACK, 0.09, palette.night, palette.paper),
-    ],
+    cross: merged([
+      rod(new THREE.Vector3(-0.17, -0.17, 0), new THREE.Vector3(0.17, 0.17, 0), 0.04),
+      rod(new THREE.Vector3(-0.17, 0.17, 0), new THREE.Vector3(0.17, -0.17, 0), 0.04),
+    ]),
   };
 }
 
-/** What the station tells a barrier in each frame, from where its ghost is. */
+/** What the station tells a barrier in each frame. Every value runs from 0 to 1. */
 export interface GateState {
-  /** 0 away from it; 1 while its scanner reads the ghost in front of it. */
-  scanned: number;
-  /** How far the ghost has gone through it. */
-  passed: number;
+  /** Its scanner reads a packet in front of it. */
+  looks: number;
+  /** It found the name: the lamp turns to the danger colour, with a cross. */
+  refused: number;
+  /** It found no match: the lamp turns to the signal, with a tick. */
+  clear: number;
+  /** How far its door has gone down into the ground. */
+  open: number;
 }
 
 /**
@@ -137,9 +119,8 @@ export function useGateParts() {
   const parts = useMemo(() => {
     const grain = noiseTexture(128, 8, 11, 0.4);
     return {
-      ...gateShapes(palette),
+      ...gateShapes(),
       grain,
-      scan: scanTexture(),
       stones: new THREE.MeshStandardMaterial({
         color: palette.stone.clone().lerp(palette.paper, 0.3),
         emissive: palette.stone,
@@ -155,7 +136,7 @@ export function useGateParts() {
   }, [palette]);
   useEffect(
     () => () => {
-      for (const part of [parts.arch, parts.door, parts.tick, parts.grain, parts.scan, parts.stones, parts.bricks]) part.dispose();
+      for (const part of [parts.arch, parts.door, parts.tick, parts.cross, parts.grain, parts.stones, parts.bricks]) part.dispose();
     },
     [parts],
   );
@@ -164,8 +145,8 @@ export function useGateParts() {
 
 /**
  * A barrier (BarrierScene.kt, gate): a brick door in a stone arch, with the lamp of its scanner on top. The lamp
- * shows the number of the barrier. When the ghost comes up to it, the lamp becomes an eye and a red line runs down the
- * door. The ghost does not open the barrier: it goes through it, the lamp turns to the signal, and the barrier cracks.
+ * shows the number of the barrier. When a packet comes up to it, the lamp becomes an eye. It shows a cross when the
+ * barrier finds a name that it blocks, and a tick when it finds none: then the door goes down.
  */
 export function Gate({
   x,
@@ -181,69 +162,54 @@ export function Gate({
   const palette = usePalette();
   const { ink } = useMaterials();
   const time = useSceneTime();
-  const cracks = useMemo(() => parts.cracks(), [parts]);
-  useEffect(() => () => cracks.forEach((c) => c.dispose()), [cracks]);
-  const cracked = useRef<(THREE.Mesh | null)[]>([]);
   const lamp = useRef<THREE.Group>(null!);
   const face = useRef<THREE.MeshBasicMaterial>(null!);
   const label = useRef<{ fillOpacity: number } | null>(null);
   const eye = useRef<THREE.Group>(null!);
-  const pupil = useRef<THREE.Mesh>(null!);
   const tick = useRef<THREE.Mesh>(null!);
-  const line = useRef<THREE.Mesh>(null!);
-  const lineLight = useRef<THREE.MeshBasicMaterial>(null!);
+  const cross = useRef<THREE.Mesh>(null!);
+  const door = useRef<THREE.Group>(null!);
   const popped = useRef(-Infinity);
   const wasOpen = useRef(true);
   // An unlit lamp is a dull disc: lit from the front it would be the brightest thing of the scene.
   const dull = useMemo(() => palette.paper.clone().multiplyScalar(0.3), [palette]);
 
   useFrame(() => {
-    const { scanned, passed } = state.current;
+    const { looks, refused, clear, open } = state.current;
     const t = time.current;
-    const open = passed > 0.5;
-    if (open && !wasOpen.current) popped.current = t;
-    wasOpen.current = open;
+    const passed = clear > 0.5;
+    const blocked = !passed && refused > 0.5;
+    if (passed && !wasOpen.current) popped.current = t;
+    wasOpen.current = passed;
     const age = since(t, popped.current);
-    lamp.current.scale.setScalar(open ? 1 + Math.exp(-age * 7) * Math.sin(age * 18) * 0.35 : 1);
-    face.current.color.copy(dull).lerp(palette.signalGlow, smoothstep(0.46, 0.54, passed));
-    const looks = open ? 0 : scanned;
-    if (label.current) label.current.fillOpacity = open ? 0 : 1 - scanned;
-    // The eye opens, blinks slowly and follows the ghost.
-    eye.current.visible = looks > 0.01;
-    eye.current.scale.set(looks, looks * (0.25 + 0.75 * Math.abs(Math.sin(t * 1.5 + number))), 1);
-    pupil.current.position.x = -0.12 * (1 - passed * 2);
-    tick.current.visible = open;
-    line.current.visible = looks > 0.01;
-    lineLight.current.opacity = looks;
-    line.current.position.y = SPRING + OPEN - 0.3 - ((t * 1.5 + number * 0.8) % (SPRING + OPEN - 0.55));
-    const branch = smoothstep(0.5, 1, passed);
-    [smoothstep(0.1, 0.9, passed), branch, branch, smoothstep(0.6, 1, passed)].forEach((k, i) => growCrack(cracked.current[i]!, k));
+    lamp.current.scale.setScalar(passed ? 1 + Math.exp(-age * 7) * Math.sin(age * 18) * 0.35 : 1);
+    face.current.color.copy(dull).lerp(palette.dangerGlow, refused).lerp(palette.signalGlow, clear);
+    if (label.current) label.current.fillOpacity = passed ? 0 : 1 - Math.max(looks, refused);
+    // The eye opens and blinks slowly.
+    const eyed = passed || blocked ? 0 : looks;
+    eye.current.visible = eyed > 0.01;
+    eye.current.scale.set(eyed, eyed * (0.25 + 0.75 * Math.abs(Math.sin(t * 1.5 + number))), 1);
+    tick.current.visible = passed;
+    cross.current.visible = blocked;
+    door.current.position.y = -open * (SPRING + OPEN + 0.1);
   });
 
   return (
-    // Turned to the ghost that comes and to the reader, so the opening shows and the road goes through it.
-    <group position={[x, 0, 0]} rotation-y={-0.5} scale={SCALE}>
+    <group position={[x, 0, 0]} rotation-y={TURN} scale={SCALE}>
       <Shadow x={0} w={1.7} d={0.95} />
       <mesh geometry={parts.arch} material={parts.stones} />
-      <mesh geometry={parts.door} material={parts.bricks} />
-      {/* The mortar behind the bricks. */}
-      <mesh position={[0, (SPRING + OPEN) / 2, DOOR_Z - 0.14]} material={ink}>
-        <boxGeometry args={[OPEN * 2, SPRING + OPEN, 0.18]} />
-      </mesh>
-      {cracks.map((g, i) => (
-        <mesh key={i} ref={(m) => void (cracked.current[i] = m)} geometry={g} position-z={i === 3 ? DEPTH / 2 + 0.07 : DOOR_Z + 0.02} userData={{ noShadow: true }}>
-          <meshBasicMaterial vertexColors />
+      <group ref={door}>
+        <mesh geometry={parts.door} material={parts.bricks} />
+        {/* The mortar behind the bricks. */}
+        <mesh position={[0, (SPRING + OPEN) / 2, DOOR_Z - 0.14]} material={ink}>
+          <boxGeometry args={[OPEN * 2, SPRING + OPEN, 0.18]} />
         </mesh>
-      ))}
-      <mesh ref={line} position-z={DOOR_Z + 0.03} userData={{ noShadow: true }}>
-        <planeGeometry args={[OPEN * 2 - 0.02, 0.5]} />
-        <meshBasicMaterial ref={lineLight} color={palette.dangerGlow} alphaMap={parts.scan} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
-      </mesh>
+      </group>
       {/* The lamp: a drum on a short neck, its face in a rim. */}
       <mesh position={[0, GATE_H + 0.14, 0]} material={ink}>
         <cylinderGeometry args={[0.07, 0.12, 0.36, 10]} />
       </mesh>
-      <group ref={lamp} position={[0, LAMP_Y, 0]}>
+      <group ref={lamp} position={[0, LAMP_Y, 0]} rotation-y={LAMP_TURN}>
         <mesh rotation-x={Math.PI / 2} material={ink}>
           <cylinderGeometry args={[0.5, 0.42, 0.36, 32]} />
         </mesh>
@@ -270,12 +236,15 @@ export function Gate({
             <ringGeometry args={[0.28, 0.35, 32]} />
             <meshBasicMaterial color={palette.dangerGlow} />
           </mesh>
-          <mesh ref={pupil} position-z={0.005}>
+          <mesh position={[-0.1, -0.06, 0.005]}>
             <circleGeometry args={[0.13, 24]} />
             <meshBasicMaterial color={palette.dangerGlow} />
           </mesh>
         </group>
         <mesh ref={tick} geometry={parts.tick} position={[0, 0, 0.2]} scale={[1.15, 1.15, 0.4]} visible={false} userData={{ noShadow: true }}>
+          <meshBasicMaterial color={palette.night} />
+        </mesh>
+        <mesh ref={cross} geometry={parts.cross} position={[0, 0, 0.2]} scale={[1.2, 1.2, 0.4]} visible={false} userData={{ noShadow: true }}>
           <meshBasicMaterial color={palette.night} />
         </mesh>
       </group>

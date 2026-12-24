@@ -8,7 +8,6 @@ import { opening } from "~/story/opening";
 import { Board } from "./Board";
 import { Crow, type CrowState } from "./Crow";
 import { burst, crossed } from "./Effects";
-import { Gate, GATE_H, useGateParts, type GateState } from "./Gate";
 import { Ghost, Shadow, useGhostState } from "./Ghost";
 import { hash, local, pointer, radialTexture, since, smoothstep, toPointer, useChapter, useMaterials, usePalette, useSceneTime } from "./kit";
 import {
@@ -736,56 +735,6 @@ const RIDER = 0.24;
 const RIDER_MIDDLE = 1.4;
 /** How far left of the station the ghost that taps waits: at full reach it stands beside the button, not over it. */
 const PRESSER_X = 7.45;
-
-/** Where the three barriers stand, from the station. */
-const GATES = [-4, -0.4, 3.2];
-
-/**
- * The barriers (BarrierScene.kt). Three barriers stand on the road to the open internet, each with the eye of a
- * scanner. The ghost does not open a barrier: it goes through it, the eye turns to the signal, and the barrier cracks.
- */
-export function BarrierStation() {
-  const palette = usePalette();
-  const chapter = useChapter();
-  const x0 = station("barrier");
-  const ghost = useGhostState({ position: [x0 - 6.9, 1.1, 0.1] });
-  const parts = useGateParts();
-  const gates = useMemo(() => GATES.map(() => ({ current: { scanned: 0, passed: 0 } as GateState })), []);
-  const struck = useRef(GATES.map(() => ({ current: Infinity })));
-
-  useFrame(() => {
-    const p = local(chapter.current, at("barrier"));
-    const walk = smoothstep(0.04, 0.6, p);
-    const g = ghost.current;
-    const x = mix(x0 - 6.9, x0 + 5.9, walk);
-    g.position.x = x;
-    g.lag = Math.sin(walk * Math.PI) * 0.7;
-    g.look = 1;
-    let inside = 0;
-    GATES.forEach((dx, i) => {
-      const door = x0 + dx;
-      inside = Math.max(inside, smoothstep(door - 2.1, door - 1.4, x) * (1 - smoothstep(door + 1.4, door + 2.1, x)));
-      const state = gates[i]!.current;
-      state.scanned = smoothstep(door - 2.8, door - 2.3, x);
-      state.passed = smoothstep(door - 0.3, door + 1.4, x);
-      // Chips fall as the crack opens.
-      if (crossed(struck.current[i]!, state.passed, 0.3)) {
-        burst(SPOT.set(door + 0.1, GATE_H * 0.56, 0.6), palette.stone, 6, { speed: 1.6, size: 0.08, gravity: 9, span: 1.6 });
-      }
-    });
-    g.phase = inside;
-  });
-
-  return (
-    <group>
-      {GATES.map((dx, i) => (
-        <Gate key={dx} x={x0 + dx} number={i + 1} state={gates[i]!} parts={parts} />
-      ))}
-      <Ghost state={ghost} id={7} />
-      <Globe x={x0 + 7.6} />
-    </group>
-  );
-}
 
 /** The rows of the device's screen, from its middle. */
 const ROWS = [0.95, 0, -0.95];

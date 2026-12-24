@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { CHAPTERS } from "~/story/chapters";
 import { opening, type TitlePlace } from "~/story/opening";
 import { chapterPosition, story } from "~/story/progress";
+import { BarrierStation } from "./Barriers";
 import { Captions, type TitleText } from "./Captions";
 import { Bursts } from "./Effects";
 import { moveFront } from "./front";
@@ -28,9 +29,8 @@ import {
   useSceneTime,
 } from "./kit";
 import { Cable, Dust, Fence, Grove, Grass, Ground, Hills, Mist, MOON_DIR, Sky } from "./Scenery";
-import { cameraAt, FOV, shotAt } from "./shots";
+import { cameraAt, dolly, FOV, shotAt, travelAt } from "./shots";
 import {
-  BarrierStation,
   CheckpointStation,
   ConnectStation,
   NightStation,
@@ -160,10 +160,14 @@ function Director({
     const settle = animate && started.current;
     started.current = true;
     const ease = (from: number, to: number) => (settle ? THREE.MathUtils.damp(from, to, 3, delta) : to);
-    cam.position.x = ease(cam.position.x, shot.x + px + sway);
+    // The still picture of a chapter keeps to one place, so the camera does not follow the action there.
+    const travel = still ? 0 : travelAt(chapter.current, aspect);
+    dolly.x = ease(dolly.x, travel);
+    const lookX = shot.lookX + dolly.x;
+    cam.position.x = ease(cam.position.x, shot.x + travel + px + sway);
     cam.position.y = ease(cam.position.y, shot.y + py);
     cam.position.z = ease(cam.position.z, shot.z);
-    look.set(shot.lookX - px * 0.4, shot.lookY, 0);
+    look.set(lookX - px * 0.4, shot.lookY, 0);
     cam.lookAt(look);
 
     const fog = scene.fog as THREE.Fog | null;
@@ -173,7 +177,7 @@ function Director({
 
     // The moonlight comes from the moon of the sky dome, and its shadow box stands over the shot.
     // It follows the shot, not the pointer: a shadow map that slides with every move of the mouse makes its edges crawl.
-    moon.current.target.position.set(shot.lookX, 0, 0);
+    moon.current.target.position.set(lookX, 0, 0);
     moon.current.position.copy(moon.current.target.position).addScaledVector(MOON_DIR, 40);
     moon.current.target.updateMatrixWorld();
     // The focus stands between the props and the captions behind them, so both stay sharp and only the far sky softens.
