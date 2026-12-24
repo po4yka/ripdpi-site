@@ -115,7 +115,7 @@ function layoutFinale(caption: string, shot: Shot, frame: Frame): CaptionLayout 
   const height = 2 * FINALE_DEPTH * Math.tan(THREE.MathUtils.degToRad(frame.fov / 2));
   const pixel = height / frame.height;
   // The camera goes on along the route, which spreads the frame a little: the block keeps off its edges by that much.
-  const spread = 1.08;
+  const spread = 1.1;
   const width = pixel * frame.width;
   const left = (pixel * frame.left - width / 2) / spread;
   const right = (width / 2 - pixel * Math.min(frame.left, 32)) / spread;

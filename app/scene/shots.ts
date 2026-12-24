@@ -150,7 +150,8 @@ export function finaleGhost(aspect: number, height: number): { x: number; z: num
 export function sideShot(i: number, aspect: number): Shot {
   const c = CHAPTERS[Math.max(0, i)]!;
   const s = { ...SHOTS[c.id]!, ...(aspect > 1 ? WIDE : TALL)[c.id] };
-  return { ...s, x: c.station + s.x, lookX: c.station + s.lookX };
+  const clear = s.clear?.map(({ leftOf, above }) => ({ leftOf: leftOf && ([c.station + leftOf[0], leftOf[1]] as const), above }));
+  return { ...s, x: c.station + s.x, lookX: c.station + s.lookX, clear };
 }
 
 /** The shot of chapter `i` on a screen of this aspect and height, in world coordinates. */
