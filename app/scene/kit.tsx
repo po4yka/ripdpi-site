@@ -27,15 +27,21 @@ export interface Palette {
   nightLight: THREE.Color;
   signal: THREE.Color;
   danger: THREE.Color;
-  /** Above 1, so only these pass the bloom threshold: the signal and the danger glow, nothing else. */
+  /** The lights: brighter than `BLOOM_FROM`, so they bloom. */
   signalGlow: THREE.Color;
   dangerGlow: THREE.Color;
 }
 
 const css = (v: string) => new THREE.Color(resolveCssColor(v));
 
-/** Brightens a colour until its strongest channel reaches `peak`, so it passes the bloom threshold but keeps its hue. */
-function glow(color: THREE.Color, peak = 1.6): THREE.Color {
+/**
+ * The bloom takes what is brighter than this in its strongest channel (see `peakBloom` in StoryScene.tsx): the signal,
+ * the danger and the moon. The captions are the lightest thing under it.
+ */
+export const BLOOM_FROM = 1.05;
+
+/** Brightens a colour until its strongest channel reaches `peak`: it blooms and keeps its hue. */
+function glow(color: THREE.Color, peak = 1.4): THREE.Color {
   const max = Math.max(color.r, color.g, color.b, 1e-3);
   return color.clone().multiplyScalar(peak / max);
 }
@@ -67,6 +73,43 @@ export function makePalette(): Palette {
     signalGlow: glow(signal),
     dangerGlow: glow(danger),
   };
+}
+
+/** The materials that most props share, so a scene of many small parts needs few of them. */
+export interface Materials {
+  /** Iron and silhouettes. */
+  ink: THREE.MeshStandardMaterial;
+  /** Light surfaces. The moon stands behind them, so they carry a little light of their own, as the ghost does. */
+  paper: THREE.MeshStandardMaterial;
+  stone: THREE.MeshStandardMaterial;
+}
+
+export function makeMaterials(palette: Palette): Materials {
+  const ink = new THREE.MeshStandardMaterial({ color: palette.ink, roughness: 0.66, metalness: 0.3 });
+  moonRim(ink, palette, 0.12);
+  return {
+    ink,
+    paper: new THREE.MeshStandardMaterial({ color: palette.paper, emissive: palette.paper, emissiveIntensity: 0.2, roughness: 0.8 }),
+    stone: new THREE.MeshStandardMaterial({ color: palette.stone, emissive: palette.stone, emissiveIntensity: 0.06, roughness: 0.9 }),
+  };
+}
+
+/**
+ * The moon stands behind the props, so its light wraps their edges. A dark thing against the dark sky shows by this
+ * edge: the strength is the share of the moon's tone at the very edge.
+ */
+export function moonRim(material: THREE.MeshStandardMaterial, palette: Palette, strength: number): void {
+  const rim = { value: palette.nightLight.clone().multiplyScalar(strength) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = rim;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRim;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRim * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0);",
+      );
+  };
+  material.customProgramCacheKey = () => "moon-rim";
 }
 
 /**
@@ -109,12 +152,43 @@ export function noiseTexture(size = 256, cells = 24, seed = 1, contrast = 0.35):
   return t;
 }
 
+/** A soft round falloff, white to clear: halos of the moon and the ghosts. */
+export function radialTexture(): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext("2d")!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // It reaches zero without a corner: a straight fall shows its edge as a ring around the light.
+  for (let i = 0; i <= 10; i++) grad.addColorStop(i / 10, `rgba(255,255,255,${(0.9 * (1 - i / 10) ** 2.4).toFixed(3)})`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(canvas);
+}
+
+/**
+ * The seconds since a moment of the scene's clock, up to ten: long over is all the same. A moment that never came, and
+ * one in the future, are long over too. The clock goes back when reduced motion comes on, and the ages of what
+ * happened before that must not turn negative.
+ */
+export function since(now: number, moment: number): number {
+  const age = now - moment;
+  return age >= 0 && age < 10 ? age : 10;
+}
+
 export const PaletteContext = createContext<Palette | null>(null);
 
 export function usePalette(): Palette {
   const palette = useContext(PaletteContext);
   if (!palette) throw new Error("usePalette outside the story scene");
   return palette;
+}
+
+export const MaterialsContext = createContext<Materials | null>(null);
+
+export function useMaterials(): Materials {
+  const materials = useContext(MaterialsContext);
+  if (!materials) throw new Error("useMaterials outside the story scene");
+  return materials;
 }
 
 /** The smoothed story position in chapter units, shared by every station. */

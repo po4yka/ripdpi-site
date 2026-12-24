@@ -89,7 +89,7 @@ export function Bursts() {
   return (
     <instancedMesh ref={mesh} args={[undefined, undefined, MAX]} frustumCulled={false} userData={{ noShadow: true }}>
       <octahedronGeometry args={[1, 0]} />
-      <meshBasicMaterial toneMapped={false} />
+      <meshBasicMaterial />
     </instancedMesh>
   );
 }

@@ -3,7 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-import { arc, hash, noiseTexture, usePalette, useSceneTime } from "./kit";
+import { arc, hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
+import { Shadow } from "./Ghost";
+import { normalMap } from "./shapes";
 
 const FROM = -30;
 const TO = 167;
@@ -167,66 +169,125 @@ export function Sky() {
           </group>
         ))}
         <mesh renderOrder={-1} geometry={moonShape}>
-          <meshBasicMaterial color={palette.nightLight.clone().multiplyScalar(1.5)} fog={false} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial color={palette.nightLight.clone().multiplyScalar(1.5)} fog={false} depthWrite={false} />
         </mesh>
       </group>
     </group>
   );
 }
 
-/** A soft round falloff, white to clear: halos of the moon and the ghosts. */
-export function radialTexture(): THREE.Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const g = canvas.getContext("2d")!;
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, "rgba(255,255,255,0.9)");
-  grad.addColorStop(0.35, "rgba(255,255,255,0.3)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(canvas);
+/** The side of one tile of the soil in the world. The same both ways: a stretched tile reads as ripples on water. */
+const SOIL = 9;
+/** Where the ground ends, at the foot of the near hill. Past it, a strip of lit ground shows between the hills. */
+const GROUND_BACK = -28;
+const GROUND_FRONT = 90;
+
+/** The soil: grain, darker damp patches, and small stones, as a colour map and as the heights of its surface. */
+function soilMaps(): { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } {
+  const size = 512;
+  const map = noiseTexture(size, 10, 3, 0.62);
+  const g = (map.image as HTMLCanvasElement).getContext("2d")!;
+  const heights = document.createElement("canvas");
+  heights.width = heights.height = size;
+  const h = heights.getContext("2d")!;
+  h.drawImage(map.image as HTMLCanvasElement, 0, 0);
+  const oval = (c: CanvasRenderingContext2D, i: number, r: number, style: string) => {
+    c.fillStyle = style;
+    // Copies past each edge, so a stone on the edge of the tile is whole.
+    for (const dx of [-size, 0, size]) {
+      for (const dy of [-size, 0, size]) {
+        c.beginPath();
+        c.ellipse(hash(i + 600) * size + dx, hash(i + 1700) * size + dy, r * (1 + hash(i) * 0.6), r, hash(i + 60) * 3, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  };
+  for (let i = 0; i < 260; i++) {
+    const r = 0.8 + hash(i + 300) ** 4 * 3.6;
+    const v = Math.round(150 + hash(i + 900) * 105);
+    oval(h, i, r + 1, "rgba(0,0,0,0.2)");
+    oval(h, i, r, `rgba(255,255,255,0.7)`);
+    oval(g, i, r, `rgba(${v},${v},${v},0.5)`);
+  }
+  const normal = normalMap(heights, 2.2);
+  for (const t of [map, normal]) t.repeat.set((TO - FROM + 60) / SOIL, (GROUND_FRONT - GROUND_BACK) / SOIL);
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+  return { map, normal };
 }
 
-/** The ground of the whole route: soil with grain, which takes the shadows of the moon. */
+/** The ground of the whole route: soil with stones, which takes the shadows of the moon. */
 export function Ground() {
   const palette = usePalette();
-  const map = useMemo(() => {
-    const t = noiseTexture(256, 16, 3, 0.5);
-    // The noise is flat along the lines of its lattice, and the moon shows them as rows. Add the same grain at two
-    // other turns; whole-number turns keep the tile seamless.
-    const g = (t.image as HTMLCanvasElement).getContext("2d")!;
-    const img = g.getImageData(0, 0, 256, 256);
-    const n = Uint8Array.from({ length: 256 * 256 }, (_, i) => img.data[i * 4]!);
-    const at = (x: number, y: number) => n[(y & 255) * 256 + (x & 255)]!;
-    for (let y = 0; y < 256; y++)
-      for (let x = 0; x < 256; x++) img.data.fill((at(x, y) + at(2 * x + y, 2 * y - x) + at(x - y, x + y)) / 3, (y * 256 + x) * 4, (y * 256 + x) * 4 + 3);
-    g.putImageData(img, 0, 0);
-    t.repeat.set(40, 40);
-    return t;
+  const maps = useMemo(() => soilMaps(), []);
+  // Darker toward the hills: the moon stands behind them, and the far ground lies in their shade.
+  const geometry = useMemo(() => {
+    const depth = GROUND_FRONT - GROUND_BACK;
+    const g = new THREE.PlaneGeometry(TO - FROM + 60, depth, 1, 32);
+    const at = g.getAttribute("position");
+    const tone = new Float32Array(at.count * 3);
+    for (let i = 0; i < at.count; i++) {
+      const z = (GROUND_FRONT + GROUND_BACK) / 2 - at.getY(i);
+      tone.fill(1 - 0.75 * THREE.MathUtils.smoothstep(-z, 4, 20), i * 3, i * 3 + 3);
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(tone, 3));
+    return g;
   }, []);
-  useEffect(() => () => map.dispose(), [map]);
+  useEffect(() => () => (maps.map.dispose(), maps.normal.dispose(), geometry.dispose()), [maps, geometry]);
   return (
     // Deep toward the camera too: on portrait screens the camera backs off.
-    <mesh rotation-x={-Math.PI / 2} position={[(FROM + TO) / 2, 0, 10]} userData={{ noCast: true }}>
-      <planeGeometry args={[TO - FROM + 60, 160]} />
-      <meshStandardMaterial color={palette.ground} map={map} bumpMap={map} bumpScale={3} roughness={0.7} />
+    <mesh geometry={geometry} rotation-x={-Math.PI / 2} position={[(FROM + TO) / 2, 0, (GROUND_FRONT + GROUND_BACK) / 2]} userData={{ noCast: true }}>
+      {/* No specular: against the moon a rough surface still shines at a low angle, and dry soil then looks wet. */}
+      <meshPhysicalMaterial
+        color={palette.ground}
+        map={maps.map}
+        normalMap={maps.normal}
+        normalScale={[0.9, 0.9]}
+        vertexColors
+        roughness={1}
+        specularIntensity={0}
+      />
     </mesh>
   );
 }
+
+/** One blade of grass: a strip that narrows to its tip, 1 high, its foot at y = -0.5. */
+function bladeShape(): THREE.BufferGeometry {
+  const rows = [
+    [-0.5, 1],
+    [-0.1, 0.85],
+    [0.25, 0.55],
+  ];
+  const position = rows.flatMap(([y, w]) => [-0.024 * w!, y!, 0, 0.024 * w!, y!, 0]).concat([0, 0.5, 0]);
+  // Dark at the foot, where the blades stand close, and light at the tip.
+  const tone = rows.flatMap(([y]) => Array<number>(6).fill(0.45 + 0.7 * (y! + 0.5))).concat([1.25, 1.25, 1.25]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(tone, 3));
+  // Up and a little to the viewer, as the ground is lit: a normal of the blade's own makes each one flicker as it turns.
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(Array.from({ length: 7 }, () => [0, 0.92, 0.39]).flat(), 3));
+  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+  return g;
+}
+
+const BLADES = 9600;
+const TUFT = 12;
 
 /** Tufts of dry grass along the route: they catch the moon at their tips. */
 export function Grass() {
   const palette = usePalette();
   const time = useSceneTime();
   const blades = useRef<THREE.InstancedMesh>(null!);
-  const count = 4200;
+  const geometry = useMemo(() => bladeShape(), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   // Each blade bends to one side, more toward its tip, and the wind moves the tips. The matrix gives its height.
   const sway = useMemo(() => ({ value: 0 }), []);
   const bend = (shader: THREE.WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uSway = sway;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float uSway;")
+      // The normal stays as it is, however the blade turns.
+      .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = normalMatrix * objectNormal;")
       .replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\nfloat up = position.y + 0.5; transformed.x += up * up * length(instanceMatrix[1].xyz) * (0.45 + 0.12 * sin(uSway * 1.3 + instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.6));",
@@ -238,26 +299,28 @@ export function Grass() {
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const c = new THREE.Color();
-    for (let i = 0; i < count; i++) {
-      // Clumps: a few blades around each of a set of centres.
-      const clump = Math.floor(i / 6);
-      const cx = FROM + hash(clump) * (TO - FROM);
-      const cz = -7 + hash(clump + 7000) ** 0.8 * 16;
-      const h = 0.25 + hash(i + 2000) * 0.55;
-      e.set((hash(i + 3000) - 0.5) * 0.7, hash(i + 4000) * 3, (hash(i + 5000) - 0.5) * 0.7);
+    for (let i = 0; i < BLADES; i++) {
+      // Tufts: a few blades around each of a set of centres, tall in the middle and short around it.
+      const tuft = Math.floor(i / TUFT);
+      const cx = FROM + hash(tuft) * (TO - FROM);
+      // One tuft in three stands at the foot of the fence, where nobody treads.
+      const cz = tuft % 3 === 0 ? -7 + (hash(tuft + 7000) - 0.5) * 1.6 : -7 + hash(tuft + 7000) ** 0.8 * 16;
+      const size = 0.7 + hash(tuft + 500) * 0.6;
+      const [turn, off] = [hash(i + 6000) * Math.PI * 2, Math.sqrt(hash(i + 8000)) * 0.34 * size];
+      const h = (0.24 + hash(i + 2000) * 0.5) * size * (1.15 - off);
+      // A blade leans away from the middle of its tuft, and keeps most of its width to the viewer.
+      e.set(Math.sin(turn) * off * 1.6, (hash(i + 4000) - 0.5) * 1.6, -Math.cos(turn) * off * 1.6);
       q.setFromEuler(e);
-      m.compose(new THREE.Vector3(cx + (hash(i + 6000) - 0.5) * 0.7, h / 2, cz + (hash(i + 8000) - 0.5) * 0.5), q, new THREE.Vector3(1, h, 1));
+      m.compose(new THREE.Vector3(cx + Math.cos(turn) * off, h / 2 - 0.02, cz + Math.sin(turn) * off), q, new THREE.Vector3(1, h, 1));
       blades.current.setMatrixAt(i, m);
-      blades.current.setColorAt(i, c.copy(palette.ink).lerp(palette.stone, hash(i + 9000) * 0.5));
+      blades.current.setColorAt(i, c.copy(palette.ink).lerp(palette.stone, 0.08 + hash(i + 9000) * 0.42));
     }
     blades.current.instanceMatrix.needsUpdate = true;
     if (blades.current.instanceColor) blades.current.instanceColor.needsUpdate = true;
   }, [palette]);
   return (
-    <instancedMesh ref={blades} args={[undefined, undefined, count]} frustumCulled={false} userData={{ noCast: true }}>
-      {/* Three rows carry the bend; the base stands in the ground, so it needs no cap. */}
-      <coneGeometry args={[0.035, 1, 3, 3, true]} />
-      <meshStandardMaterial roughness={0.9} onBeforeCompile={bend} />
+    <instancedMesh ref={blades} args={[geometry, undefined, BLADES]} frustumCulled={false} userData={{ noCast: true }}>
+      <meshStandardMaterial roughness={0.9} vertexColors side={THREE.DoubleSide} onBeforeCompile={bend} />
     </instancedMesh>
   );
 }
@@ -286,24 +349,26 @@ export function Fence() {
     for (let i = 0; i < postCount; i++) posts.current.setMatrixAt(i, m.makeTranslation(FROM + i * 6 + 0.3, 1.05, -7));
     for (const mesh of [pickets, tips, posts]) mesh.current.instanceMatrix.needsUpdate = true;
   }, [count, postCount]);
+  // Rust, not polish: a smooth rail throws the moon back at a low angle and shows as a broken white line.
+  const iron = <meshStandardMaterial color={palette.ink} roughness={0.95} />;
   return (
     <group>
       <instancedMesh ref={pickets} args={[undefined, undefined, count]} frustumCulled={false}>
         <cylinderGeometry args={[0.035, 0.045, 1, 5]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.6} metalness={0.4} />
+        {iron}
       </instancedMesh>
       <instancedMesh ref={tips} args={[undefined, undefined, count]} frustumCulled={false}>
         <coneGeometry args={[0.07, 0.22, 4]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.6} metalness={0.4} />
+        {iron}
       </instancedMesh>
       <instancedMesh ref={posts} args={[undefined, undefined, postCount]} frustumCulled={false}>
         <boxGeometry args={[0.14, 2.1, 0.14]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.6} metalness={0.4} />
+        {iron}
       </instancedMesh>
       {[0.35, 1.25].map((y) => (
         <mesh key={y} position={[(FROM + TO) / 2, y, -7]}>
           <boxGeometry args={[TO - FROM, 0.05, 0.05]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.6} metalness={0.4} />
+          {iron}
         </mesh>
       ))}
     </group>
@@ -331,15 +396,27 @@ export function Tree({ x, z = -3, scale = 1, seed = 7, far = false }: { x: numbe
       });
     };
     grow(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.08, 1, 0).normalize(), 2.6, 0.18, 5, seed);
+    // The foot widens into the ground and sends out roots; a trunk that is cut flat looks set down on it.
+    parts.push(new THREE.CylinderGeometry(0.17, 0.34, 0.5, 9).translate(0.01, 0.14, 0));
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + hash(seed + k + 40) * 0.8;
+      const out = new THREE.Vector3(Math.cos(a), -0.32, Math.sin(a)).normalize();
+      m.makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up, out)).setPosition(out.x * 0.42, 0.06, out.z * 0.42);
+      parts.push(new THREE.CylinderGeometry(0.03, 0.13, 0.75, 6).applyMatrix4(m));
+    }
     const tree = mergeGeometries(parts)!;
     parts.forEach((p) => p.dispose());
     return tree;
   }, [seed]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} position={[x, 0, z]} scale={scale} userData={{ noCast: far }}>
-      <meshStandardMaterial color={palette.ink} roughness={1} />
-    </mesh>
+    <group position={[x, 0, z]} scale={scale}>
+      {/* A far tree is past the reach of the moon's shadow map. This is its shadow: it falls toward the viewer. */}
+      {far && <Shadow x={-0.5} z={1.1} w={1.7} d={1.6} opacity={0.85} />}
+      <mesh geometry={geometry} userData={{ noCast: far }}>
+        <meshStandardMaterial color={palette.ink} roughness={1} />
+      </mesh>
+    </group>
   );
 }
 
@@ -362,8 +439,9 @@ export function Grove() {
 
 /** The two hills of the app's backdrop (SceneProps.kt hill), far behind the fence: flat shapes that the fog takes. */
 const HILLS = [
-  { z: -40, base: 5, amp: 3, length: 15, phase: 1 },
-  { z: -27, base: 2.4, amp: 1.7, length: 10, phase: 3 },
+  { z: -40, base: 6, amp: 3, length: 15, phase: 1 },
+  // Nowhere lower than the camera stands, so no gap in it shows the end of the ground.
+  { z: -27, base: 4.4, amp: 0.9, length: 10, phase: 3 },
 ];
 
 export function Hills() {
@@ -460,9 +538,9 @@ export function Mist() {
   useEffect(() => () => texture.dispose(), [texture]);
   const layers = useMemo(
     () => [
-      { z: -5, y: 1.2, h: 3.5, o: 0.1, speed: 0.004 },
-      { z: -1.5, y: 0.5, h: 1.8, o: 0.09, speed: 0.007 },
-      { z: 3.5, y: 0.25, h: 1.2, o: 0.08, speed: 0.01 },
+      { z: -5, h: 3.2, o: 0.1, speed: 0.004 },
+      { z: -1.5, h: 1.8, o: 0.09, speed: 0.007 },
+      { z: 3.5, h: 1.2, o: 0.08, speed: 0.01 },
     ],
     [],
   );
@@ -480,7 +558,8 @@ export function Mist() {
   return (
     <group userData={{ noShadow: true }}>
       {layers.map((l, i) => (
-        <mesh key={i} position={[(FROM + TO) / 2, l.y, l.z]} renderOrder={1}>
+        // Its foot, where it is clear, is on the ground: a band that goes into the ground ends there in a hard line.
+        <mesh key={i} position={[(FROM + TO) / 2, l.h / 2, l.z]} renderOrder={1}>
           <planeGeometry args={[TO - FROM, l.h]} />
           <meshBasicMaterial
             ref={(m) => void (mats.current[i] = m)}
@@ -498,6 +577,9 @@ export function Mist() {
 }
 
 const PACKETS = 8;
+const CLIP_STEP = 1.6;
+const CLIPS = Math.floor((TO - FROM) / CLIP_STEP);
+const size = new THREE.Vector3();
 const SPAN = 48;
 // Behind the props: the ground in front of them is under the foot of the frame.
 const CABLE_Z = -1.6;
@@ -509,9 +591,15 @@ const CABLE_Z = -1.6;
 export function Cable() {
   const palette = usePalette();
   const time = useSceneTime();
+  const { ink } = useMaterials();
   const line = useRef<THREE.MeshBasicMaterial>(null!);
   const packets = useRef<THREE.InstancedMesh>(null!);
+  const clips = useRef<THREE.InstancedMesh>(null!);
   const m = useMemo(() => new THREE.Matrix4(), []);
+  useLayoutEffect(() => {
+    for (let i = 0; i < CLIPS; i++) clips.current.setMatrixAt(i, m.makeRotationZ(Math.PI / 2).setPosition(FROM + (i + 0.5) * CLIP_STEP, 0.07, CABLE_Z));
+    clips.current.instanceMatrix.needsUpdate = true;
+  }, [m]);
   useFrame(({ camera }) => {
     line.current.color.copy(palette.ink).lerp(palette.signalGlow, arc.signal);
     packets.current.visible = arc.signal > 0;
@@ -519,20 +607,25 @@ export function Cable() {
     const from = camera.position.x - SPAN / 2;
     for (let i = 0; i < PACKETS; i++) {
       const x = time.current * 5 + (i * SPAN) / PACKETS - from;
-      m.makeScale(arc.signal, arc.signal, arc.signal).setPosition(from + (((x % SPAN) + SPAN) % SPAN), 0.2, CABLE_Z);
+      // A capsule stands up; on the cable it lies along it.
+      m.makeRotationZ(Math.PI / 2).scale(size.setScalar(arc.signal)).setPosition(from + (((x % SPAN) + SPAN) % SPAN), 0.2, CABLE_Z);
       packets.current.setMatrixAt(i, m);
     }
     packets.current.instanceMatrix.needsUpdate = true;
   });
   return (
     <group userData={{ noShadow: true }}>
-      <mesh position={[(FROM + TO) / 2, 0.05, CABLE_Z]}>
-        <boxGeometry args={[TO - FROM, 0.09, 0.09]} />
-        <meshBasicMaterial ref={line} color={palette.ink} toneMapped={false} />
+      {/* The cable lies in clips of iron. Its core carries the light. */}
+      <mesh position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
+        <cylinderGeometry args={[0.045, 0.045, TO - FROM, 10]} />
+        <meshBasicMaterial ref={line} color={palette.ink} />
       </mesh>
+      <instancedMesh ref={clips} args={[undefined, undefined, CLIPS]} material={ink} frustumCulled={false}>
+        <cylinderGeometry args={[0.085, 0.085, 0.32, 12]} />
+      </instancedMesh>
       <instancedMesh ref={packets} args={[undefined, undefined, PACKETS]} frustumCulled={false}>
-        <boxGeometry args={[0.5, 0.3, 0.3]} />
-        <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+        <capsuleGeometry args={[0.12, 0.3, 6, 14]} />
+        <meshBasicMaterial color={palette.signalGlow} />
       </instancedMesh>
     </group>
   );
