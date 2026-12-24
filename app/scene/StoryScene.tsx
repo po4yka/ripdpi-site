@@ -170,7 +170,7 @@ function Director({
     // A pause lets the scene finish the scroll that the reader has made: the ride can be a chapter behind it, and to
     // drop the rest would be a cut.
     if (animate) behind.current = true;
-    else if (still || Math.abs(target - chapter.current) < 0.002) behind.current = false;
+    else if (still) behind.current = false;
     const moves = animate || behind.current;
     if (moves && !animate) state.invalidate();
     const dt = animate ? delta : Math.min(delta, 0.05);
@@ -252,6 +252,9 @@ function Director({
     cam.position.x = ease(cam.position.x, to.x + across * (1 - back));
     cam.position.y = ease(cam.position.y, to.y + py);
     cam.position.z = ease(cam.position.z, to.z - across * back);
+    // The camera eases more slowly than the story, so a paused scene has caught up only when the camera is there too.
+    if (!animate && Math.abs(target - c) < 0.002 && Math.abs(dolly.x - travel) < 0.01 && Math.hypot(cam.position.x - to.x - across * (1 - back), cam.position.y - to.y - py, cam.position.z - to.z + across * back) < 0.01)
+      behind.current = false;
     // On the ride the look point is near, so what is left of the lag must move it too, or it would swing the view.
     const look = poses.aim.copy(cam.position).sub(to).multiplyScalar(hold).add(now.look);
     look.x -= px * 0.4 * (1 - back);

@@ -586,11 +586,9 @@ export function Mist() {
       if (!m?.map) return;
       // The tint of each side comes from the front; the opening brings the light up.
       m.color.setScalar(opening.light);
-      // The bands are flat and face the side-on camera: from the ride they are beams on the ground.
-      m.opacity = layers[i]!.o * (1 - ride.on);
       m.map.offset.x = time.current * layers[i]!.speed;
-      // Seen along the route a band is a grey streak.
-      m.opacity = layers[i]!.o * (1 - arc.finale);
+      // The bands are flat and face the side-on camera: from the ride, or along the route, they are streaks.
+      m.opacity = layers[i]!.o * (1 - ride.on) * (1 - arc.finale);
     });
   });
   return (

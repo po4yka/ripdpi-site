@@ -586,12 +586,12 @@ export function TroubleStation() {
     <group>
       {/* The device shows what the walk finds: a probe for each post up to the break. A portrait screen sees only the
           middle of the line, so there the device stands in front of it. */}
-      <group position={tall ? [x0, 0, 4.5] : [x0 - 6.9, 0, 0.6]} rotation-y={tall ? 0.06 : 0.16}>
+      <group position={tall ? [x0 - 1.3, 0, 4.5] : [x0 - 6.9, 0, 0.6]} rotation-y={tall ? 0.06 : 0.16}>
         <Phone x={0} h={3.7}>
           <ScreenCanvas h={3.7} draw={drawDiagnostics} read={() => [posts.filter((_, i) => testedFrom(lensAt())(i) > 0.5).length]} />
         </Phone>
       </group>
-      <LostRequest x={gapX} side={REQUEST_SIDE} found={found} />
+      <LostRequest x={gapX} side={REQUEST_SIDE} tall={tall} found={found} />
       <mesh geometry={cables.live}>
         <meshStandardMaterial color={palette.signal} emissive={palette.signal} emissiveIntensity={0.75} roughness={0.5} />
       </mesh>

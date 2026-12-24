@@ -99,6 +99,8 @@ export function NameTag({
 const STONE_W = 2.3;
 const STONE_H = 1.5;
 const STONE_D = 0.3;
+/** Low enough that the name in the packets that stop behind it shows over it. */
+const STONE_SCALE = 0.8;
 
 /** A small stone with the name of the request on it: the arch of the first grave, for one packet. */
 function NameStone() {
@@ -248,7 +250,7 @@ export function PlainRequest({ stopX, wallX, side }: { stopX: number; wallX: num
         {/* Over the corners of the rolling packet, and in front of the hem of the ghost that it rolls past. */}
         <NameTag tag={tag} position={[0, side * 1.42 + 0.38, side / 2 + 0.28]} />
       </group>
-      <group ref={stone} position={[stopX - 0.05, 0, LANE_WALL - 0.2]} rotation-z={0.03}>
+      <group ref={stone} position={[stopX - 0.05, 0, LANE_WALL - 0.2]} rotation-z={0.03} scale={STONE_SCALE}>
         <NameStone />
       </group>
       <group ref={sign} position={[wallX, 4.3, 1.2]}>
@@ -271,24 +273,26 @@ export function PlainRequest({ stopX, wallX, side }: { stopX: number; wallX: num
   );
 }
 
-/** The request where its path broke: the dead packet under the torn cable. `found` is how far the lens has found it, 0..1. */
-export function LostRequest({ x, side, found }: { x: number; side: number; found: { current: number } }) {
+/**
+ * The request where its path broke: the dead packet under the torn cable, behind the lens. `found` is how far the lens
+ * has found it, 0..1. On a portrait screen the device stands left of it, so there the plate leans on its front.
+ */
+export function LostRequest({ x, side, tall, found }: { x: number; side: number; tall: boolean; found: { current: number } }) {
   const palette = usePalette();
-  const still = useReducedMotion();
   const paint = useRef<THREE.MeshStandardMaterial>(null!);
   const tag = useRef<TagState>({ shown: 0, tone: -1 });
   useFrame(() => {
-    const k = still ? 1 : found.current;
+    const k = found.current;
     paint.current.emissive.copy(palette.danger).multiplyScalar(0.15).lerp(palette.dangerGlow, k);
     tag.current.shown = k;
   });
   return (
-    <group position={[x, 0, 1.1]}>
+    <group position={[x, 0, 0.3]}>
       <Shadow x={0} w={side * 0.9} d={side * 0.75} />
       <RoundedBox args={[side, side, side]} radius={0.07} smoothness={3} position={[0, side * 0.55, 0]} rotation={[0, 0.5, 0.12]}>
         <meshStandardMaterial ref={paint} color={palette.danger} roughness={0.8} />
       </RoundedBox>
-      <NameTag tag={tag} position={[-side / 2 - 1.47, 0.68, 0]} />
+      <NameTag tag={tag} position={tall ? [-0.8, 0.3, 0.75] : [-side / 2 - 1.47, 0.68, 0]} />
     </group>
   );
 }
@@ -317,6 +321,7 @@ function intoFrame(state: RootState, x: number, y: number): number {
 /** The same request, sent again: a ghost with the name over it, through the tunnel to the edge of the open internet. */
 export function GhostRequest({ curve, wallX }: { curve: THREE.Curve<THREE.Vector3>; wallX: number }) {
   const line = useRequestLine();
+  const still = useReducedMotion();
   const ghost = useGhostState({ position: [0, 0, 0], scale: RIDER, still: true, fade: 0 });
   const tag = useRef<TagState>({ shown: 0, tone: 0 });
   const over = useRef<THREE.Group>(null!);
@@ -326,13 +331,14 @@ export function GhostRequest({ curve, wallX }: { curve: THREE.Curve<THREE.Vector
     const g = ghost.current;
     const { x, y } = curve.getPointAt(u, g.position);
     g.position.y -= MIDDLE * RIDER;
-    g.fade = smoothstep(0.01, 0.07, u) * (1 - smoothstep(CONNECT + 1, CONNECT + 1.15, c));
+    g.fade = smoothstep(0.01, 0.07, u) * (still ? 1 - smoothstep(CONNECT + 1, CONNECT + 1.15, c) : 1 - smoothstep(CONNECT + 0.88, CONNECT + 0.98, c));
+    // On the ride the camera takes its place in the tunnel.
+    g.fade *= 1 - ride.on;
     g.lag = 0.8 * Math.sin((u / 0.9) * Math.PI);
     g.look = 1;
     // An outline in the wall, as every ghost.
     g.phase = smoothstep(wallX - 1.6, wallX - 1, x) * (1 - smoothstep(wallX + 1, wallX + 1.6, x));
-    // The plate faces the side-on camera: from the ride only its edge would show.
-    tag.current.shown = g.fade * (1 - ride.on);
+    tag.current.shown = g.fade;
     tag.current.tone = smoothstep(0.75, 0.9, u);
     if (tag.current.shown > 0.01) over.current.position.set(x + intoFrame(state, x, y + TAG_UP), y + TAG_UP, TAG_FRONT);
   });
