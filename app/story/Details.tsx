@@ -1,4 +1,5 @@
 import { APK_URL, CHECKSUMS_URL, RELEASES_URL, REPO_URL, UNIVERSAL_APK_URL } from "./chapters";
+import { Threshold } from "./Drawings";
 import { EXTRAS, FAQ, FEATURES, INSTALL, STEPS } from "./content";
 
 const SECTION = "mx-auto w-full max-w-(--content-max) border-t border-current/15 px-(--gutter) py-[clamp(4rem,10vw,8rem)]";
@@ -11,7 +12,8 @@ const BODY = "mt-3 max-w-[46ch] font-mono text-[0.9375rem] leading-relaxed text-
 /** The plain page under the story: what the app does, how, the common questions, and the download once more. */
 export function Details() {
   return (
-    <div data-details className="relative bg-night text-night-light">
+    <div data-details className="relative bg-night text-night-light [&>section:first-of-type]:border-t-0">
+      <Threshold />
       <section id="features" aria-labelledby="features-title" className={SECTION}>
         <h2 id="features-title" className={TITLE}>
           What it does

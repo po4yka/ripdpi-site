@@ -49,7 +49,7 @@ export function Captions() {
     const distance = shot.z * backOff(aspect) - DEPTH;
     const width = 2 * distance * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
     const height = width / aspect;
-    const maxWidth = width * (shot.captionWidth ?? 0.82);
+    const maxWidth = Math.min(width, height * 1.78) * (shot.captionWidth ?? 0.82);
     // A narrow caption shrinks until its longest word fits on one line (a glyph of this face is about 0.56 em wide).
     const longest = Math.max(...ch.caption.split(" ").map((w) => w.length));
     const widest = Math.min(height * 0.17, width * 0.12, maxWidth / (longest * 0.56));
