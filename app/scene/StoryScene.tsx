@@ -192,7 +192,7 @@ function Director({
 
 /**
  * Meshes cast and take the moon's shadows unless they or a parent opt out (`userData.noShadow`), they only take
- * them (`userData.noCast`), or they are see-through. Text and lines arrive late, so this runs now and then.
+ * them (`userData.noCast`), or they are see-through (and their material does not say that they still cast: `userData.casts`). Text and lines arrive late, so this runs now and then.
  */
 function ShadowRig() {
   const scene = useThree((s) => s.scene);
@@ -205,7 +205,7 @@ function ShadowRig() {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && !("isLineSegments2" in mesh)) {
         const m = mesh.material as THREE.Material;
-        mesh.castShadow = !no && !noCast && !m.transparent;
+        mesh.castShadow = !no && !noCast && (!m.transparent || !!m.userData.casts);
         mesh.receiveShadow = !no && m instanceof THREE.MeshStandardMaterial;
       }
       o.children.forEach((c) => walk(c, no, noCast));
