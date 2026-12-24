@@ -4,7 +4,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import { opening } from "~/story/opening";
-import { arc, hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
+import { followFront, reached, SKY_FRONT } from "./front";
+import { hash, noiseTexture, radialTexture, useMaterials, usePalette, useSceneTime } from "./kit";
 import { Shadow } from "./Ghost";
 import { normalMap } from "./shapes";
 
@@ -90,10 +91,11 @@ export function Sky() {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
-        uniforms: { top: { value: palette.sky }, bottom: { value: arc.horizon } },
+        uniforms: { top: { value: palette.sky }, ...SKY_FRONT.uniforms },
         vertexShader: "varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
         fragmentShader:
-          "uniform vec3 top; uniform vec3 bottom; varying vec3 vDir; void main() { float s = smoothstep(-0.05, 0.4, vDir.y); gl_FragColor = vec4(mix(bottom, top, s), 1.0);\n#include <colorspace_fragment>\n}",
+          SKY_FRONT.glsl +
+          "uniform vec3 top; varying vec3 vDir; void main() { float s = smoothstep(-0.05, 0.4, vDir.y); gl_FragColor = vec4(mix(frontHorizon(cameraPosition, normalize(vDir)), top, s), 1.0);\n#include <colorspace_fragment>\n}",
       }),
     [palette],
   );
@@ -228,6 +230,8 @@ function soilMaps(): { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } {
   return { map, normal };
 }
 
+const SOIL_FRONT = followFront({ cast: 1, ring: true });
+
 /** The ground of the whole route: soil with stones, which takes the shadows of the moon. */
 export function Ground() {
   const palette = usePalette();
@@ -251,6 +255,7 @@ export function Ground() {
     <mesh geometry={geometry} rotation-x={-Math.PI / 2} position={[(FROM + TO) / 2, 0, (GROUND_FRONT + GROUND_BACK) / 2]} userData={{ noCast: true }}>
       {/* No specular: against the moon a rough surface still shines at a low angle, and dry soil then looks wet. */}
       <meshPhysicalMaterial
+        {...SOIL_FRONT}
         color={palette.ground}
         map={maps.map}
         normalMap={maps.normal}
@@ -285,6 +290,26 @@ function bladeShape(): THREE.BufferGeometry {
 const BLADES = 9600;
 const TUFT = 12;
 
+/** Each blade bends to one side, more toward its tip, and the wind moves the tips. The matrix gives its height. */
+const sway = { value: 0 };
+const GRASS_FRONT = followFront(
+  { cast: 1, flash: 0.22, bend: true },
+  {
+    name: "grass",
+    patch: (shader) => {
+      shader.uniforms.uSway = sway;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform float uSway;")
+        // The normal stays as it is, however the blade turns.
+        .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = normalMatrix * objectNormal;")
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nfloat up = position.y + 0.5; transformed.x += up * up * length(instanceMatrix[1].xyz) * (0.45 + 0.12 * sin(uSway * 1.3 + instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.6));",
+        );
+    },
+  },
+);
+
 /** Tufts of dry grass along the route: they catch the moon at their tips. */
 export function Grass() {
   const palette = usePalette();
@@ -292,19 +317,6 @@ export function Grass() {
   const blades = useRef<THREE.InstancedMesh>(null!);
   const geometry = useMemo(() => bladeShape(), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  // Each blade bends to one side, more toward its tip, and the wind moves the tips. The matrix gives its height.
-  const sway = useMemo(() => ({ value: 0 }), []);
-  const bend = (shader: THREE.WebGLProgramParametersWithUniforms) => {
-    shader.uniforms.uSway = sway;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uSway;")
-      // The normal stays as it is, however the blade turns.
-      .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = normalMatrix * objectNormal;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nfloat up = position.y + 0.5; transformed.x += up * up * length(instanceMatrix[1].xyz) * (0.45 + 0.12 * sin(uSway * 1.3 + instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.6));",
-      );
-  };
   useFrame(() => void (sway.value = time.current));
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
@@ -332,10 +344,14 @@ export function Grass() {
   }, [palette]);
   return (
     <instancedMesh ref={blades} args={[geometry, undefined, BLADES]} frustumCulled={false} userData={{ noCast: true }}>
-      <meshStandardMaterial roughness={0.9} vertexColors side={THREE.DoubleSide} onBeforeCompile={bend} />
+      <meshStandardMaterial roughness={0.9} vertexColors side={THREE.DoubleSide} {...GRASS_FRONT} />
     </instancedMesh>
   );
 }
+
+const PICKET_FRONT = followFront({ cast: 1, flash: 0.35 });
+const TIP_FRONT = followFront({ cast: 1, flash: 0.9 });
+const RAIL_FRONT = followFront({ cast: 1 });
 
 /** The low graveyard fence along the back of the whole route (SceneParts.kt fence), in iron. */
 export function Fence() {
@@ -362,30 +378,33 @@ export function Fence() {
     for (const mesh of [pickets, tips, posts]) mesh.current.instanceMatrix.needsUpdate = true;
   }, [count, postCount]);
   // Rust, not polish: a smooth rail throws the moon back at a low angle and shows as a broken white line.
-  const iron = <meshStandardMaterial color={palette.ink} roughness={0.95} />;
+  const iron = { color: palette.ink, roughness: 0.95 };
   return (
     <group>
       <instancedMesh ref={pickets} args={[undefined, undefined, count]} frustumCulled={false}>
         <cylinderGeometry args={[0.035, 0.045, 1, 5]} />
-        {iron}
+        <meshStandardMaterial {...iron} {...PICKET_FRONT} />
       </instancedMesh>
       <instancedMesh ref={tips} args={[undefined, undefined, count]} frustumCulled={false}>
         <coneGeometry args={[0.07, 0.22, 4]} />
-        {iron}
+        <meshStandardMaterial {...iron} {...TIP_FRONT} />
       </instancedMesh>
       <instancedMesh ref={posts} args={[undefined, undefined, postCount]} frustumCulled={false}>
         <boxGeometry args={[0.14, 2.1, 0.14]} />
-        {iron}
+        <meshStandardMaterial {...iron} {...PICKET_FRONT} />
       </instancedMesh>
       {[0.35, 1.25].map((y) => (
         <mesh key={y} position={[(FROM + TO) / 2, y, -7]}>
           <boxGeometry args={[TO - FROM, 0.05, 0.05]} />
-          {iron}
+          <meshStandardMaterial {...iron} {...RAIL_FRONT} />
         </mesh>
       ))}
     </group>
   );
 }
+
+/** For the far shapes, which show the front only by the fog that covers them. */
+const FAR_FRONT = followFront({});
 
 /** A bare tree, as in the welcome and night scenes: a trunk and forked branches, a silhouette against the sky. */
 export function Tree({ x, z = -3, scale = 1, seed = 7, far = false }: { x: number; z?: number; scale?: number; seed?: number; far?: boolean }) {
@@ -426,7 +445,7 @@ export function Tree({ x, z = -3, scale = 1, seed = 7, far = false }: { x: numbe
       {/* A far tree is past the reach of the moon's shadow map. This is its shadow: it falls toward the viewer. */}
       {far && <Shadow x={-0.5} z={1.1} w={1.7} d={1.6} opacity={0.85} />}
       <mesh geometry={geometry} userData={{ noCast: far }}>
-        <meshStandardMaterial color={palette.ink} roughness={1} />
+        <meshStandardMaterial color={palette.ink} roughness={1} {...(far ? FAR_FRONT : {})} />
       </mesh>
     </group>
   );
@@ -473,7 +492,7 @@ export function Hills() {
     <group userData={{ noShadow: true }}>
       {HILLS.map(({ z }, i) => (
         <mesh key={z} geometry={shapes[i]} position-z={z}>
-          <meshBasicMaterial color={palette.night} />
+          <meshBasicMaterial color={palette.night} {...FAR_FRONT} />
         </mesh>
       ))}
     </group>
@@ -514,9 +533,10 @@ export function Dust() {
   return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />;
 }
 
+const MIST_FRONT = followFront({ tint: true });
+
 /** Bands of ground mist that drift along the route, between the stations and the camera. */
 export function Mist() {
-  const palette = usePalette();
   const time = useSceneTime();
   const texture = useMemo(() => {
     const canvas = document.createElement("canvas");
@@ -563,7 +583,8 @@ export function Mist() {
   useFrame(() => {
     mats.current.forEach((m, i) => {
       if (!m?.map) return;
-      m.color.copy(arc.tint).multiplyScalar(opening.light);
+      // The tint of each side comes from the front; the opening brings the light up.
+      m.color.setScalar(opening.light);
       m.map.offset.x = time.current * layers[i]!.speed;
     });
   });
@@ -577,10 +598,10 @@ export function Mist() {
             ref={(m) => void (mats.current[i] = m)}
             map={maps[i]}
             map-repeat={[(TO - FROM) / 18, 1]}
-            color={palette.nightLight}
             transparent
             opacity={l.o}
             depthWrite={false}
+            {...MIST_FRONT}
           />
         </mesh>
       ))}
@@ -595,16 +616,16 @@ const size = new THREE.Vector3();
 const SPAN = 48;
 // Behind the props: the ground in front of them is under the foot of the frame.
 const CABLE_Z = -1.6;
+const CABLE_FRONT = followFront({ lit: true });
 
 /**
- * The line of the whole route, on the ground behind the stations. It is dead until the tap; then it carries
- * the signal, and packets run along it past the camera.
+ * The line of the whole route, on the ground behind the stations. It is dead until the front crosses it; then it
+ * carries the signal, and packets run along it past the camera.
  */
 export function Cable() {
   const palette = usePalette();
   const time = useSceneTime();
   const { ink } = useMaterials();
-  const line = useRef<THREE.MeshBasicMaterial>(null!);
   const packets = useRef<THREE.InstancedMesh>(null!);
   const clips = useRef<THREE.InstancedMesh>(null!);
   const m = useMemo(() => new THREE.Matrix4(), []);
@@ -613,14 +634,13 @@ export function Cable() {
     clips.current.instanceMatrix.needsUpdate = true;
   }, [m]);
   useFrame(({ camera }) => {
-    line.current.color.copy(palette.ink).lerp(palette.signalGlow, arc.signal);
-    packets.current.visible = arc.signal > 0;
     // The packets keep their places in the world; only the stretch near the camera is drawn.
     const from = camera.position.x - SPAN / 2;
     for (let i = 0; i < PACKETS; i++) {
-      const x = time.current * 5 + (i * SPAN) / PACKETS - from;
+      const run = time.current * 5 + (i * SPAN) / PACKETS - from;
+      const x = from + (((run % SPAN) + SPAN) % SPAN);
       // A capsule stands up; on the cable it lies along it.
-      m.makeRotationZ(Math.PI / 2).scale(size.setScalar(arc.signal)).setPosition(from + (((x % SPAN) + SPAN) % SPAN), 0.2, CABLE_Z);
+      m.makeRotationZ(Math.PI / 2).scale(size.setScalar(reached(x, CABLE_Z))).setPosition(x, 0.2, CABLE_Z);
       packets.current.setMatrixAt(i, m);
     }
     packets.current.instanceMatrix.needsUpdate = true;
@@ -630,7 +650,7 @@ export function Cable() {
       {/* The cable lies in clips of iron. Its core carries the light. */}
       <mesh position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
         <cylinderGeometry args={[0.045, 0.045, TO - FROM, 10]} />
-        <meshBasicMaterial ref={line} color={palette.ink} />
+        <meshBasicMaterial color={palette.ink} {...CABLE_FRONT} />
       </mesh>
       <instancedMesh ref={clips} args={[undefined, undefined, CLIPS]} material={ink} frustumCulled={false}>
         <cylinderGeometry args={[0.085, 0.085, 0.32, 12]} />

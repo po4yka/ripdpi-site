@@ -231,8 +231,8 @@ export function toPointer(state: RootState, world: THREE.Vector3, out: THREE.Vec
 }
 
 /**
- * The light of the story, set by the director for every frame: none at the grave, the danger red from the wall to
- * the break, the signal from the tap on. `tint` colours the fill light and the mist; `horizon` the sky's foot and
- * the fog.
+ * The light of the story, set for every frame by `moveFront` (front.ts): none at the grave, the danger red from the
+ * wall to the tap, the signal from the tap on. `tint` colours the fill light; `horizon` the fog. The large things of
+ * the landscape follow the front itself, place by place.
  */
 export const arc = { danger: 0, signal: 0, tint: new THREE.Color(), horizon: new THREE.Color() };
