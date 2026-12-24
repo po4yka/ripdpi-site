@@ -6,6 +6,7 @@ import { opening } from "~/story/opening";
 import { pointer, radialTexture, smoothstep, toPointer, usePalette, useSceneTime } from "./kit";
 import { EYES } from "./outline";
 import { sheetGeometry } from "./sheet";
+import { beam, BEAM_GLSL } from "./xray";
 
 /** One halo for every ghost: the texture never changes, so thirteen copies would only fill memory. */
 let ghostHalo: THREE.Texture | undefined;
@@ -19,15 +20,17 @@ const SHINE = 0.18;
 const LAMP = 5;
 
 const ghostKey = () => "ghost";
+const scannedKey = () => "ghost-scanned";
 
 /**
  * What a ghost adds to the standard material. The hem waves and trails behind the ghost, and the normals follow it,
  * so the moonlight on the hem stays right. A phased ghost shows only where the eye looks along its surface: an
  * outline, as the dashed ghost of the app. The eyes are drawn on the sheet itself, so they follow its curve. They are
- * dark on the sheet, and light on an outline, which has the dark sky behind it.
+ * dark on the sheet, and light on an outline, which has the dark sky behind it. A `scanned` ghost is the same outline
+ * wherever the scanner's beam crosses it (see xray.tsx).
  */
-function ghostShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: Record<string, THREE.IUniform>): void {
-  Object.assign(shader.uniforms, uniforms);
+function ghostShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: Record<string, THREE.IUniform>, scanned: boolean): void {
+  Object.assign(shader.uniforms, uniforms, scanned && beam);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\nuniform float uLag; uniform float uWave; uniform float uTurn; varying vec3 vSheet;")
     .replace(
@@ -46,21 +49,30 @@ function ghostShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms:
       transformed.x -= uLag * 0.4 * hem;
       transformed.y += hem * uWave * sin(hemAt);`,
     );
+  if (scanned) {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  }
   shader.fragmentShader = shader.fragmentShader
     .replace(
       "#include <common>",
-      "#include <common>\nuniform float uPhase; uniform float uFade; uniform vec4 uEyes; uniform vec3 uEyeColor; varying vec3 vSheet;",
+      `#include <common>\nuniform float uPhase; uniform float uFade; uniform vec4 uEyes; uniform vec3 uEyeColor; varying vec3 vSheet;
+      ${scanned ? `varying vec3 vWorld; uniform vec3 uCut; ${BEAM_GLSL}` : ""}`,
     )
     .replace(
       "#include <tonemapping_fragment>",
-      `float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)))), 1.5);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, diffuse, uPhase * 0.7);
-      gl_FragColor.a *= mix(1.0, 0.05 + 0.95 * rim, uPhase);
+      `float phase = uPhase;
+      ${scanned ? "float depth = inBeam(vWorld); float inside = smoothstep(-0.015, 0.015, depth); phase = max(phase, inside);" : ""}
+      float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)))), 1.5);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, diffuse, phase * 0.7);
+      gl_FragColor.a *= mix(1.0, 0.05 + 0.95 * rim, phase);
       float eye = length((vec2(abs(vSheet.x - uEyes.x) - ${EYES.x}, vSheet.y - uEyes.y)) / max(uEyes.zw, 1e-3));
       float soft = fwidth(eye);
       float seen = vSheet.z > 0.0 ? 1.0 - smoothstep(1.0 - soft, 1.0 + soft, eye) : 0.0;
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uEyeColor, diffuse, uPhase), seen);
-      gl_FragColor.a = mix(gl_FragColor.a, uFade * mix(1.0, 0.8, uPhase), seen);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uEyeColor, diffuse, phase), seen);
+      gl_FragColor.a = mix(gl_FragColor.a, uFade * mix(1.0, ${scanned ? "mix(0.8, 0.3, inside)" : "0.8"}, phase), seen);
+      ${scanned ? "float cut = beamCut(depth) * (1.0 - uPhase); gl_FragColor = mix(gl_FragColor, vec4(uCut, uFade), cut);" : ""}
       #include <tonemapping_fragment>`,
     );
 }
@@ -108,6 +120,7 @@ export function Ghost({
   glow = 0,
   light = false,
   small = false,
+  scanned = false,
   children,
 }: {
   /** What the ghost carries: it floats, leans and bobs with the ghost. In the ghost's own units, y up from the hem. */
@@ -120,6 +133,8 @@ export function Ghost({
   light?: boolean;
   /** A ghost drawn small, as a packet: larger eyes, so they still read, and no aura to wash out what it rides. */
   small?: boolean;
+  /** The beam of the wall's scanner looks into this ghost, and finds nothing. */
+  scanned?: boolean;
 }) {
   const palette = usePalette();
   const time = useSceneTime();
@@ -134,10 +149,11 @@ export function Ghost({
       /** Where the eyes are on the sheet, and half their width and height. */
       uEyes: { value: new THREE.Vector4(0, EYES_Y, 0, 0) },
       uEyeColor: { value: palette.eye },
+      uCut: { value: palette.dangerGlow },
     }),
     [palette],
   );
-  const compile = useMemo(() => (shader: THREE.WebGLProgramParametersWithUniforms) => ghostShader(shader, uniforms), [uniforms]);
+  const compile = useMemo(() => (shader: THREE.WebGLProgramParametersWithUniforms) => ghostShader(shader, uniforms, scanned), [uniforms, scanned]);
   const halo = (ghostHalo ??= radialTexture());
   const group = useRef<THREE.Group>(null!);
   const body = useRef<THREE.Group>(null!);
@@ -172,12 +188,15 @@ export function Ghost({
     // Phasing: the sheet empties to its outline, as the dashed ghost does in the app.
     uniforms.uPhase.value = s.phase;
     sheet.current.opacity = s.fade;
-    const clear = s.fade < 0.99 || s.phase > 0.01;
+    // The beam may come over a scanned ghost in any frame, and a new shader in that frame would be a stutter.
+    const clear = scanned || s.fade < 0.99 || s.phase > 0.01;
     if (sheet.current.transparent !== clear) {
       sheet.current.transparent = clear;
       // three.js compiles opacity out of an opaque material, so the shader must change with the flag.
       sheet.current.needsUpdate = true;
     }
+    // Such a ghost is see-through only for the beam, so it keeps the shadow of a solid one.
+    sheet.current.userData.casts = scanned && s.fade >= 0.99 && s.phase <= 0.01;
     // An outline passes through things: it shows over the wall or the stone it is in, eyes and all.
     const solid = s.phase < 0.5;
     sheet.current.depthWrite = solid;
@@ -220,7 +239,8 @@ export function Ghost({
         )}
         {/* Well in front of the sheet: a light close to the hem burns a white spot in it. */}
         {light && <pointLight ref={lamp} position={[0, 0.5, 2.4]} color={palette.sheet} intensity={LAMP} distance={8} decay={1.6} />}
-        <mesh geometry={geometry}>
+        {/* A scanned ghost is drawn after the beam, so the light shows through its outline. */}
+        <mesh geometry={geometry} renderOrder={scanned ? 1 : 0}>
           <meshStandardMaterial
             ref={sheet}
             color={palette.sheet}
@@ -228,8 +248,8 @@ export function Ghost({
             emissiveIntensity={SHINE}
             roughness={0.85}
             onBeforeCompile={compile}
-            // Every ghost compiles to the same program.
-            customProgramCacheKey={ghostKey}
+            // Every ghost compiles to the same program, and every scanned one to a second.
+            customProgramCacheKey={scanned ? scannedKey : ghostKey}
           />
         </mesh>
         {children}

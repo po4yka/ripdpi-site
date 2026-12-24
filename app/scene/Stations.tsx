@@ -32,6 +32,7 @@ import { HOLES, ride, TUBE_R, TUNNEL, TUNNEL_LENGTH, WALL } from "./ride";
 import { Tree } from "./Scenery";
 import { cord, merged } from "./shapes";
 import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
+import { aimBeam, beam as beamUniforms, BEAM_GLSL, XrayName, XrayShell } from "./xray";
 
 const at = (id: string) => CHAPTERS.findIndex((c) => c.id === id);
 const station = (id: string) => CHAPTERS[at(id)]!.station;
@@ -122,7 +123,8 @@ export function RipStation() {
 
 /**
  * The wall (WallScene.kt). A brick wall with wire and a scanner stands between the apps and the open internet. The
- * plain packets of the apps roll to the wall; the scanner sees them, and they stop. Ghosts pass through.
+ * plain packets of the apps roll to the wall; the scanner reads the name in them, and they stop. Ghosts pass through:
+ * the same beam finds nothing in them.
  */
 export function WallStation() {
   const palette = usePalette();
@@ -136,12 +138,12 @@ export function WallStation() {
   useEffect(() => void (spot.current.target = spotTarget.current), []);
   const beamGeometry = useMemo(() => {
     // An open cone with its tip at the scanner, 7.6 long, pointing down.
-    const g = new THREE.ConeGeometry(1.5, BEAM, 40, 1, true);
+    const g = new THREE.ConeGeometry(BEAM_R, BEAM, 40, 1, true);
     g.translate(0, -BEAM / 2, 0);
     return g;
   }, []);
-  // The beam as a volume of light: faint at the lens, strongest near the ground, and soft at its sides, where the
-  // eye looks along its surface and not through it.
+  // The beam as a volume of light: faint at the lens, strongest near the ground, and soft at its sides. The sides are
+  // those that the X-ray cuts along (see xray.tsx).
   const beamLight = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -149,20 +151,27 @@ export function WallStation() {
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
-        uniforms: { tint: { value: palette.danger } },
+        uniforms: { ...beamUniforms, tint: { value: palette.danger } },
         vertexShader:
-          "varying vec3 vN; varying vec3 vV; varying float vAlong; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; vAlong = 1.0 - uv.y; gl_Position = projectionMatrix * mv; }",
-        fragmentShader:
-          "uniform vec3 tint; varying vec3 vN; varying vec3 vV; varying float vAlong; void main() { float facing = abs(dot(normalize(vN), normalize(vV))); float a = 0.3 * mix(0.1, 1.0, vAlong * vAlong) * pow(facing, 1.5) * (1.0 - smoothstep(0.9, 1.0, vAlong)); gl_FragColor = vec4(tint, a);\n#include <colorspace_fragment>\n}",
+          "varying vec3 vWorld; varying float vAlong; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; vAlong = 1.0 - uv.y; gl_Position = projectionMatrix * viewMatrix * w; }",
+        fragmentShader: `uniform vec3 tint; varying vec3 vWorld; varying float vAlong;
+          ${BEAM_GLSL}
+          void main() {
+            float side = smoothstep(0.0, 0.3 * vAlong, inBeam(vWorld));
+            float a = 0.26 * mix(0.1, 1.0, vAlong * vAlong) * side * (1.0 - smoothstep(0.9, 1.0, vAlong));
+            gl_FragColor = vec4(tint, a);
+            #include <colorspace_fragment>
+          }`,
       }),
     [palette],
   );
   useEffect(() => () => beamLight.dispose(), [beamLight]);
   const packets = useRef<(THREE.Group | null)[]>([]);
+  const shells = useRef<(THREE.Mesh | null)[]>([]);
   const packetMats = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const riders = [useGhostState({ position: [0, 0, 0], scale: 0.5 }), useGhostState({ position: [0, 0, 0], scale: 0.5 })];
   const cone = useRef<THREE.Mesh>(null!);
-  const wasStopped = useRef([true, true, true]);
+  const wasStopped = useRef([true, true]);
   // A packet stops with its face just short of the bricks, after a whole number of quarter turns.
   const stopX = wallX - 1.18 - SIDE / 2;
   const loop = useMemo(() => {
@@ -179,49 +188,58 @@ export function WallStation() {
 
   useFrame((frame, delta) => {
     const t = time.current;
-    // The scanner locks on the packet that comes up to the wall; with none in reach it sweeps.
-    let turn = -0.35 + Math.sin(t * 1.4) * 0.22;
+    // The scanner follows a packet up to the wall, reads it there, and sweeps back to the next one.
+    let turn = beam.current.rotation.z;
     packets.current.forEach((pk, i) => {
-      if (!pk) return;
-      const u = (t * 0.28 + i / 3) % 1;
-      const run = Math.min(1, u * 1.4);
+      const shell = shells.current[i];
+      if (!pk || !shell) return;
+      const u = (t * PACE + 0.085 + i / 2) % 1;
+      const run = Math.min(1, u / 0.42);
       const stopped = run >= 1;
       // A cube that rolls: a quarter turn for each of its sides, and its centre rises as it tips over an edge.
       const quarters = run * TURNS;
       const tip = (quarters % 1) * (Math.PI / 2);
       const x = mix(stopX - TURNS * SIDE, stopX, run);
-      const z = 0.6 + (i - 1) * 0.5;
-      pk.position.set(x, BELT_Y + (SIDE / Math.SQRT2) * Math.sin(tip + Math.PI / 4), z);
-      pk.rotation.z = -quarters * (Math.PI / 2);
-      // It grows out of the apps and shrinks away at the wall: no packet appears or goes by a cut.
-      // The hit swells it for a moment.
-      const hit = 1 + 0.22 * smoothstep(0.7, 0.73, u) * (1 - smoothstep(0.73, 0.8, u));
-      pk.scale.setScalar(hit * smoothstep(0, 0.05, u) * (1 - smoothstep(0.88, 1, u)));
+      const z = 0.5 + i * 0.2;
+      // It grows out of the apps and shrinks away at the wall: no packet appears or goes by a cut. It is small until it
+      // is clear of the line of text at the foot of the frame, which must not stand on a light packet. The hit swells it
+      // for a moment, by less than the gap to the bricks.
+      const hit = 1 + 0.11 * smoothstep(0.42, 0.44, u) * (1 - smoothstep(0.44, 0.5, u));
+      const size = hit * smoothstep(0, 0.05, u) * mix(0.45, 1, smoothstep(0.2, 0.6, run)) * (1 - smoothstep(0.72, 0.79, u));
+      pk.scale.setScalar(size);
+      pk.position.set(x, BELT_Y + size * (SIDE / Math.SQRT2) * Math.sin(tip + Math.PI / 4), z);
+      // Only the shell rolls: the name in it stays upright, so it can be read on the way.
+      shell.rotation.z = -quarters * (Math.PI / 2);
+      pk.visible = u < 0.79;
       const m = packetMats.current[i];
-      // A stopped packet turns to the danger colour and glows with it.
+      // A stopped packet turns to the danger colour. It is large, so it is lit in it and does not bloom.
       const caught = smoothstep(0.93, 1, run);
       if (m) m.color.copy(palette.paper).lerp(palette.danger, caught);
-      if (m) m.emissive.copy(palette.paper).multiplyScalar(0.45).lerp(palette.dangerGlow, caught);
+      if (m) m.emissive.copy(palette.paper).multiplyScalar(0.2).lerp(palette.danger, caught).multiplyScalar(mix(1, 0.45, caught));
       if (stopped && !wasStopped.current[i]) burst(SPOT.set(x + SIDE / 2, BELT_Y + SIDE / 2, z), palette.dangerGlow, 9, { speed: 3.4, size: 0.13, gravity: 4, span: 0.8 });
       wasStopped.current[i] = stopped;
-      // The window is shorter than the gap between packets, so the sweep plays between two of them.
-      if (u > 0.54 && u < 0.84) turn = Math.atan2(x - scanner.x, scanner.y - 0.3);
+      if (u >= 0.23 && u < 0.73) turn = Math.atan2(x - scanner.x, scanner.y - BELT_Y - SIDE / 2);
     });
-    // The reader's pointer takes the scanner over while it moves.
-    if (pointer.idle < 3) {
+    // The reader's pointer takes the scanner over while it moves. A scene that stands still gives it back, so the
+    // picture that stays is the one that reads a packet, and has no frames to turn over: there the beam is set.
+    const running = frame.frameloop === "always";
+    if (running && pointer.idle < 3) {
       toPointer(frame, scanner, aim);
       turn = THREE.MathUtils.clamp(Math.atan2(aim.x, -aim.y), -1.2, 0.3);
     }
-    beam.current.rotation.z = THREE.MathUtils.damp(beam.current.rotation.z, turn, 6, delta);
+    turn = running ? THREE.MathUtils.damp(beam.current.rotation.z, turn, 6, delta) : turn;
+    beam.current.rotation.z = turn;
     // The beam is as long as it takes to reach the belt at its angle, or the ground past the end of the belt.
-    const angle = beam.current.rotation.z;
-    const pastBelt = scanner.x + Math.tan(angle) * (scanner.y - BELT_Y) < wallX - 1.12 - BELT_L;
-    cone.current.scale.y = (scanner.y - (pastBelt ? 0 : BELT_Y)) / Math.cos(angle) / BEAM;
+    const pastBelt = scanner.x + Math.tan(turn) * (scanner.y - BELT_Y) < wallX - 1.12 - BELT_L;
+    const length = (scanner.y - (pastBelt ? 0 : BELT_Y)) / Math.cos(turn);
+    cone.current.scale.y = length / BEAM;
+    aimBeam(scanner, SPOT.set(Math.sin(turn), -Math.cos(turn), 0), Math.atan(BEAM_R / length), frame.camera.position);
     riders.forEach((r, i) => {
-      const u = (t * 0.12 + i * 0.5) % 1;
+      // In step with the packets: a ghost goes through the beam while the packet under it is read.
+      const u = (t * PACE + 0.902 + i * 0.5) % 1;
       const x = mix(x0 - 5, x0 + 7, u);
       r.current.position.set(x, 1.6 + Math.sin(u * Math.PI) * 1.2, 0.2 - i * 0.6);
-      const inside = smoothstep(wallX - 1.7, wallX - 1, x) * (1 - smoothstep(wallX + 1, wallX + 1.7, x));
+      const inside = smoothstep(wallX - 2, wallX - 1.5, x) * (1 - smoothstep(wallX + 1, wallX + 1.7, x));
       r.current.phase = inside;
       r.current.lag = 0.8;
       // It comes out of the apps by a fade, and goes into the globe.
@@ -251,7 +269,7 @@ export function WallStation() {
           </mesh>
         )),
       )}
-      {/* The scanner on top of the wall, and its red beam sweeping the ground in front of it. */}
+      {/* The scanner on top of the wall, and its red beam sweeping the belt in front of it. */}
       <group position={scanner}>
         {/* An arm out of the coping holds the head in front of the wall. */}
         <mesh position={[0, 0, -0.3]} material={ink}>
@@ -277,15 +295,16 @@ export function WallStation() {
           <object3D ref={spotTarget} position={[0, -7.6, 0]} />
         </group>
       </group>
-      {[0, 1, 2].map((i) => (
+      {[0, 1].map((i) => (
         <group key={i} ref={(g) => void (packets.current[i] = g)}>
-          <RoundedBox args={[SIDE, SIDE, SIDE]} radius={0.07} smoothness={3}>
-            <meshStandardMaterial ref={(m) => void (packetMats.current[i] = m)} color={palette.paper} roughness={0.8} />
+          <RoundedBox ref={(m: THREE.Mesh | null) => void (shells.current[i] = m)} args={[SIDE, SIDE, SIDE]} radius={0.1} smoothness={3}>
+            <XrayShell ref={(m) => void (packetMats.current[i] = m)} size={[SIDE, SIDE, SIDE]} />
           </RoundedBox>
+          <XrayName size={[SIDE, SIDE, SIDE]} />
         </group>
       ))}
       {riders.map((r, i) => (
-        <Ghost key={i} state={r} id={10 + i} small />
+        <Ghost key={i} state={r} id={10 + i} small scanned />
       ))}
       <Globe x={x0 + 7.5} />
     </group>
@@ -294,12 +313,16 @@ export function WallStation() {
 
 /** The length of the scanner's beam cone before it is stretched to the ground. */
 const BEAM = 7.6;
-/** The side of a plain packet, and the quarter turns it rolls before the wall. */
-const SIDE = 0.78;
-const TURNS = 6;
+/** The radius of the beam where it meets the belt. */
+const BEAM_R = 1.5;
+/** The side of a plain packet, and the quarter turns it rolls before the wall. The name in it must read on a phone. */
+const SIDE = 1.3;
+const TURNS = 4;
 /** The top of the belt that the packets roll on, and its length. */
 const BELT_Y = 0.95;
 const BELT_L = TURNS * SIDE + SIDE + 0.5;
+/** The rounds in a second that a packet and a ghost make at the wall. */
+const PACE = 0.15;
 
 const NAME = "EXAMPLE.ORG";
 const NOISE = "#%&*@!?$#%&";
