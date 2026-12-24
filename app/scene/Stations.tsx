@@ -4,13 +4,32 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { CHAPTERS } from "~/story/chapters";
+import { Board } from "./Board";
 import { Crow, type CrowState } from "./Crow";
 import { burst, crossed } from "./Effects";
+import { Gate, GATE_H, useGateParts, type GateState } from "./Gate";
 import { Ghost, Shadow, useGhostState } from "./Ghost";
-import { hash, local, pointer, smoothstep, toPointer, useChapter, usePalette, useSceneTime } from "./kit";
-import { AppMark, BrickTower, Globe, Key, Lantern, Lens, Phone, SealedName } from "./Props";
-import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
+import { hash, local, pointer, since, smoothstep, toPointer, useChapter, useMaterials, usePalette, useSceneTime } from "./kit";
+import {
+  AppMark,
+  BrickTower,
+  CABLE_Y,
+  Crate,
+  CRATE,
+  glassMaterial,
+  Globe,
+  Key,
+  LAMP_Y,
+  LampPost,
+  Lantern,
+  Lens,
+  Phone,
+  SealedName,
+  type LampLight,
+} from "./Props";
 import { Tree } from "./Scenery";
+import { cord, merged } from "./shapes";
+import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
 
 const at = (id: string) => CHAPTERS.findIndex((c) => c.id === id);
 const station = (id: string) => CHAPTERS[at(id)]!.station;
@@ -73,7 +92,7 @@ export function RipStation() {
       burst(SPOT.set(x0 + 0.4, TOMB_H + 0.1, 0), palette.stone, 5, { speed: 1, size: 0.12, gravity: 1.5, span: 0.6 });
     }
     // It dips on its legs as it lands.
-    const settle = Math.min(10, time.current - landedAt.current);
+    const settle = since(time.current, landedAt.current);
     const c = crow.current;
     c.visible = flight > 0;
     c.flying = flight < 1 ? 1 : 0;
@@ -103,6 +122,7 @@ export function RipStation() {
  */
 export function WallStation() {
   const palette = usePalette();
+  const { ink } = useMaterials();
   const time = useSceneTime();
   const x0 = station("wall");
   const wallX = x0 + 1;
@@ -123,7 +143,6 @@ export function WallStation() {
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        toneMapped: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         uniforms: { tint: { value: palette.danger } },
@@ -176,7 +195,7 @@ export function WallStation() {
       // A stopped packet turns to the danger colour and glows with it.
       const caught = smoothstep(0.93, 1, run);
       if (m) m.color.copy(palette.paper).lerp(palette.danger, caught);
-      if (m) m.emissive.copy(palette.dangerGlow).multiplyScalar(caught);
+      if (m) m.emissive.copy(palette.paper).multiplyScalar(0.2).lerp(palette.dangerGlow, caught);
       if (stopped && !wasStopped.current[i]) burst(SPOT.set(x + 0.3, 0.4, z), palette.dangerGlow, 3, { speed: 2.2, size: 0.1, span: 0.6 });
       wasStopped.current[i] = stopped;
       // The window is shorter than the gap between packets, so the sweep plays between two of them.
@@ -215,13 +234,11 @@ export function WallStation() {
         <AppMark key={i} glyph={i} position={[x0 - 6 + dx!, y!, 0.5]} />
       ))}
       <BrickTower x={wallX} />
-      <Shadow x={wallX} w={2.2} d={1.4} />
       {/* The scanner on top of the wall, and its red beam sweeping the ground in front of it. */}
       <group position={scanner}>
         {/* An arm out of the coping holds the head in front of the wall. */}
-        <mesh position={[0, 0, -0.3]}>
+        <mesh position={[0, 0, -0.3]} material={ink}>
           <boxGeometry args={[0.12, 0.12, 0.6]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.5} metalness={0.4} />
         </mesh>
         <group ref={beam} rotation-z={-0.35}>
           {/* The head turns with the beam: a pill with a hood, and the red lens in its end. */}
@@ -235,10 +252,11 @@ export function WallStation() {
           </mesh>
           <mesh position={[0, -0.14, 0]}>
             <sphereGeometry args={[0.17, 16, 12]} />
-            <meshBasicMaterial color={palette.dangerGlow} toneMapped={false} />
+            <meshBasicMaterial color={palette.dangerGlow} />
           </mesh>
           <mesh ref={cone} geometry={beamGeometry} material={beamLight} userData={{ noShadow: true }} />
-          <spotLight ref={spot} color={palette.danger} intensity={260} distance={24} angle={0.2} penumbra={0.35} decay={1.8} />
+          {/* In the lens: three.js puts a spot light one unit up when it has no place of its own. */}
+          <spotLight ref={spot} position={[0, -0.14, 0]} color={palette.danger} intensity={260} distance={24} angle={0.2} penumbra={0.35} decay={1.8} />
           <object3D ref={spotTarget} position={[0, -7.6, 0]} />
         </group>
       </group>
@@ -277,15 +295,15 @@ const ARM_Y = 5.5;
  */
 export function CheckpointStation() {
   const palette = usePalette();
+  const { ink } = useMaterials();
   const chapter = useChapter();
   const x0 = station("checkpoint");
   const ghost = useGhostState({ position: [x0 - 6, 1, 0.6] });
   const stamp = useRef<THREE.Group>(null!);
   const shaft = useRef<THREE.Mesh>(null!);
-  const mark =useRef<THREE.MeshBasicMaterial>(null!);
+  const mark = useRef<THREE.MeshBasicMaterial>(null!);
   const stampLight = useRef<THREE.PointLight>(null!);
-  const board = useRef<{ text: string } | null>(null);
-  const shown = useRef("");
+  const board = useRef(NAME);
   const struck = useRef(Infinity);
   // What the stamp prints (CheckpointScene.kt): a frame, a ring and a stroke across it. Drawn in greys: the
   // material reads it as its alpha.
@@ -335,67 +353,42 @@ export function CheckpointStation() {
     stampLight.current.intensity = 4 + down * 30;
     // Under the gantry the name is noise: the board shows what the censor reads.
     const under = Math.abs(g.position.x - x0) < 2.6;
-    const text = under ? NOISE : NAME;
-    if (board.current && shown.current !== text) {
-      board.current.text = text;
-      shown.current = text;
-    }
+    board.current = under ? NOISE : NAME;
   });
 
   return (
     <group>
       {[-1.8, 1.8].map((dx) => (
         <group key={dx} position={[x0 + dx, 0, -0.4]}>
-          <mesh position={[0, 2.75, 0]}>
-            <boxGeometry args={[0.22, 5.5, 0.22]} />
-            <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
+          <Shadow x={0} w={0.6} d={0.45} />
+          {/* The post goes on past the beam and carries the board. */}
+          <mesh position={[0, 3, 0]} material={ink}>
+            <boxGeometry args={[0.22, 6, 0.22]} />
           </mesh>
-          <mesh position={[0, 0.07, 0]}>
-            <boxGeometry args={[0.7, 0.14, 0.5]} />
-            <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
+          <mesh position={[0, 0.02, 0]} material={ink}>
+            <boxGeometry args={[0.7, 0.24, 0.5]} />
           </mesh>
         </group>
       ))}
-      <mesh position={[x0, 5.5, -0.4]}>
+      <mesh position={[x0, 5.5, -0.4]} material={ink}>
         <boxGeometry args={[4.4, 0.3, 0.3]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
       </mesh>
       {/* The arm that holds the stamp out over the ghost's path. */}
-      <mesh position={[x0, ARM_Y, 0.1]}>
+      <mesh position={[x0, ARM_Y, 0.1]} material={ink}>
         <boxGeometry args={[0.3, 0.3, 1.3]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
       </mesh>
-      {/* The split-flap board. */}
-      <mesh position={[x0, 6.55, -0.4]}>
-        <boxGeometry args={[6.4, 1.4, 0.3]} />
-        <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
-      </mesh>
-      <Text
-        ref={board}
-        font={FONT}
-        fontSize={0.62}
-        letterSpacing={0.18}
-        position={[x0, 6.55, -0.22]}
-        color={palette.paper}
-        anchorX="center"
-        anchorY="middle"
-      >
-        {NAME}
-      </Text>
+      <Board position={[x0, 6.58, -0.4]} text={board} />
       <group ref={stamp} position={[x0, 4.4, 0.6]}>
-        {/* The plate that prints, and the body that holds it. */}
-        <mesh position={[0, 0.07, 0]}>
-          <boxGeometry args={[1.8, 0.14, 1.2]} />
-          <meshBasicMaterial color={palette.dangerGlow} toneMapped={false} />
+        {/* The plate that prints, the tray that holds it, and the block that presses it. */}
+        <mesh position={[0, 0.05, 0]}>
+          <boxGeometry args={[1.8, 0.1, 1.2]} />
+          <meshBasicMaterial color={palette.dangerGlow} />
         </mesh>
-        <mesh position={[0, 0.32, 0]}>
-          <boxGeometry args={[1.3, 0.36, 0.85]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
-        </mesh>
+        <RoundedBox args={[1.94, 0.16, 1.34]} radius={0.05} position={[0, 0.17, 0]} material={ink} />
+        <RoundedBox args={[1.3, 0.34, 0.85]} radius={0.08} position={[0, 0.38, 0]} material={ink} />
         <pointLight ref={stampLight} position={[0, 0.5, 0.9]} color={palette.danger} distance={7} decay={1.6} />
-        <mesh ref={shaft}>
-          <cylinderGeometry args={[0.1, 0.1, 1, 8]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
+        <mesh ref={shaft} material={ink}>
+          <cylinderGeometry args={[0.1, 0.1, 1, 14]} />
         </mesh>
       </group>
       <mesh position={[x0, 0.02, 0.6]} rotation-x={-Math.PI / 2}>
@@ -416,12 +409,13 @@ export function CheckpointStation() {
  */
 export function TroubleStation() {
   const palette = usePalette();
+  const { ink } = useMaterials();
   const chapter = useChapter();
   const time = useSceneTime();
   const x0 = station("trouble");
   const posts = [-4.5, -2, 0.5, 3, 5.5].map((dx) => x0 + dx);
   const BREAK = 3; // the lamp at the break
-  const lamps = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const lamps = useRef<(LampLight | null)[]>([]);
   const signalLight = useRef<THREE.PointLight>(null!);
   const dangerLight = useRef<THREE.PointLight>(null!);
   const ghost = useGhostState({ position: [x0 - 6, 3.4, 0.8], scale: 0.7 });
@@ -429,28 +423,43 @@ export function TroubleStation() {
   const near = useMemo(() => new THREE.Vector2(), []);
   const sparked = useRef<number | null>(null);
   const halo = useRef<THREE.Mesh>(null!);
-  // The spans past the break carry nothing: they are dull, not the colour of the signal.
-  const dead = useMemo(() => palette.ink.clone().lerp(palette.nightLight, 0.25), [palette]);
   const cables = useMemo(() => {
     const sag = (a: number, b: number, broken: 0 | 1 | 2) => {
-      const pts: [number, number, number][] = [];
+      const pts: THREE.Vector3[] = [];
       for (let i = 0; i <= 16; i++) {
         const u = i / 16;
         if (broken === 1 && u > 0.45) break;
         if (broken === 2 && u < 0.55) continue;
         const hang = broken ? (broken === 1 ? (u / 0.45) ** 2 * -1.2 : ((1 - u) / 0.45) ** 2 * -1.2) : 0;
-        pts.push([mix(a, b, u), 2.6 - Math.sin(u * Math.PI) * 0.45 + hang, 0]);
+        pts.push(new THREE.Vector3(mix(a, b, u), CABLE_Y - Math.sin(u * Math.PI) * 0.45 + hang, 0));
       }
       return pts;
     };
-    const out: [number, number, number][][] = [sag(x0 - 6.8, posts[0]!, 0)];
+    // A torn end: the strands of the cable spread apart.
+    const frayed = (end: THREE.Vector3, before: THREE.Vector3) =>
+      [0, 1, 2, 3].map((k) => {
+        const out = end.clone().sub(before).normalize();
+        const away = new THREE.Vector3(Math.cos(k * 1.9) * 0.1, Math.sin(k * 2.3) * 0.06, Math.sin(k * 1.9) * 0.12);
+        const tip = end.clone().addScaledVector(out, 0.2 + hash(k + 3) * 0.12).add(away);
+        return cord([end, end.clone().lerp(tip, 0.5).addScaledVector(away, -0.25), tip], 0.011, 6, 4);
+      });
+    const span = (pts: THREE.Vector3[]) => cord(pts, 0.036, 32, 8);
+    const live: THREE.BufferGeometry[] = [span(sag(x0 - 6.8, posts[0]!, 0))];
+    // The spans past the break carry nothing: they are dull, not the colour of the signal.
+    const dead: THREE.BufferGeometry[] = [span(sag(posts[posts.length - 1]!, x0 + 6.8, 0))];
     for (let i = 0; i < posts.length - 1; i++) {
-      if (i === BREAK - 1) out.push(sag(posts[i]!, posts[i + 1]!, 1), sag(posts[i]!, posts[i + 1]!, 2));
-      else out.push(sag(posts[i]!, posts[i + 1]!, 0));
+      if (i !== BREAK - 1) {
+        (i < BREAK ? live : dead).push(span(sag(posts[i]!, posts[i + 1]!, 0)));
+        continue;
+      }
+      const near = sag(posts[i]!, posts[i + 1]!, 1);
+      const far = sag(posts[i]!, posts[i + 1]!, 2);
+      live.push(span(near), ...frayed(near[near.length - 1]!, near[near.length - 2]!));
+      dead.push(span(far), ...frayed(far[0]!, far[1]!));
     }
-    out.push(sag(posts[posts.length - 1]!, x0 + 6.8, 0));
-    return out;
+    return { live: merged(live), dead: merged(dead) };
   }, [x0]); // eslint-disable-line react-hooks/exhaustive-deps -- posts derive from x0
+  useEffect(() => () => (cables.live.dispose(), cables.dead.dispose()), [cables]);
 
   useFrame((frame) => {
     const p = local(chapter.current, at("trouble"));
@@ -459,27 +468,28 @@ export function TroubleStation() {
     const gx = mix(x0 - 6, posts[BREAK]! + LENS_DX, walk);
     const lensX = gx - LENS_DX;
     const tested = (i: number) => (i <= BREAK ? smoothstep(posts[i]! - 0.9, posts[i]! - 0.1, lensX) : 0);
-    lamps.current.forEach((m, i) => {
-      if (!m) return;
+    lamps.current.forEach((lamp, i) => {
+      if (!lamp) return;
       let on = tested(i);
       // The reader can test the line before the ghost does: a lamp under the pointer shows what it carries.
       // Past the break nothing arrives, so those lamps stay dark.
       if (pointer.idle < 4 && i <= BREAK) {
-        on = Math.max(on, 1 - smoothstep(0.08, 0.2, toPointer(frame, lampAt.set(posts[i]!, 2.75, 0), near).length()));
+        on = Math.max(on, 1 - smoothstep(0.08, 0.2, toPointer(frame, lampAt.set(posts[i]!, LAMP_Y, 0), near).length()));
       }
-      m.color.copy(palette.ink).lerp(i === BREAK ? palette.dangerGlow : palette.signalGlow, on);
+      lamp.light(i === BREAK ? palette.dangerGlow : palette.signalGlow, on);
     });
     // One signal light rides the last lit lamp; the break has its own red light.
     let last = 0;
     for (let i = 1; i < BREAK; i++) if (tested(i) > 0.5) last = i;
-    signalLight.current.position.set(posts[last]!, 2.9, 0.4);
-    signalLight.current.intensity = 26 * tested(0);
+    // Under the lamp, clear of the ghost that floats over it: any nearer and its hem burns out.
+    signalLight.current.position.set(posts[last]!, 2, 0.9);
+    signalLight.current.intensity = 11 * tested(0);
     dangerLight.current.intensity = 34 * tested(BREAK);
     const g = ghost.current;
     // It leans the way it goes: forward as the reader scrolls on, back as the reader scrolls back, not at all at rest.
     const step = gx - g.position.x;
     g.lag = Math.abs(step) > 1e-4 ? Math.sign(step) * 0.5 : 0;
-    g.position.set(gx, 3.6, 0.8);
+    g.position.set(gx, LAMP_Y + 0.85, 0.8);
     // The loose end spits a few sparks now and then, while the camera is here.
     // The device shows the fault: a ring beats around its red dot.
     halo.current.scale.setScalar(1 + 0.12 * Math.sin(time.current * 3));
@@ -495,28 +505,19 @@ export function TroubleStation() {
       <Phone x={x0 - 7.4} h={2.6}>
         <mesh>
           <circleGeometry args={[0.3, 24]} />
-          <meshBasicMaterial color={palette.dangerGlow} toneMapped={false} />
+          <meshBasicMaterial color={palette.dangerGlow} />
         </mesh>
         <mesh ref={halo}>
           <ringGeometry args={[0.42, 0.47, 40]} />
-          <meshBasicMaterial color={palette.dangerGlow} toneMapped={false} transparent opacity={0.7} />
+          <meshBasicMaterial color={palette.dangerGlow} transparent opacity={0.7} />
         </mesh>
       </Phone>
-      {cables.map((pts, i) => (
-        <Line key={i} points={pts} color={i >= 4 ? dead : palette.signal} lineWidth={2.5} />
-      ))}
+      <mesh geometry={cables.live}>
+        <meshStandardMaterial color={palette.signal} emissive={palette.signal} emissiveIntensity={0.75} roughness={0.5} />
+      </mesh>
+      <mesh geometry={cables.dead} material={ink} />
       {posts.map((px, i) => (
-        <group key={i} position={[px, 0, 0]}>
-          <mesh position={[0, 1.3, 0]}>
-            <cylinderGeometry args={[0.07, 0.07, 2.6, 8]} />
-            <meshStandardMaterial color={palette.ink} roughness={0.55} metalness={0.35} />
-          </mesh>
-          <mesh position={[0, 2.75, 0]}>
-            <sphereGeometry args={[0.26, 18, 12]} />
-            <meshBasicMaterial ref={(m) => void (lamps.current[i] = m)} color={palette.ink} toneMapped={false} />
-          </mesh>
-          <Shadow x={0} w={0.4} d={0.2} />
-        </group>
+        <LampPost key={i} x={px} lamp={(l) => void (lamps.current[i] = l)} />
       ))}
       <pointLight ref={signalLight} color={palette.signal} distance={8} decay={1.6} intensity={0} />
       <pointLight ref={dangerLight} position={[posts[BREAK]!, 2.9, 0.4]} color={palette.danger} distance={8} decay={1.6} intensity={0} />
@@ -535,6 +536,7 @@ export function TroubleStation() {
  */
 export function ConnectStation() {
   const palette = usePalette();
+  const { ink } = useMaterials();
   const chapter = useChapter();
   const time = useSceneTime();
   const x0 = station("connect");
@@ -555,26 +557,12 @@ export function ConnectStation() {
       ]),
     [x0, wallX],
   );
-  const geometry = useMemo(() => new THREE.TubeGeometry(curve, 160, 0.42, 24, false), [curve]);
-  // A glass tube: clear where the eye looks through its wall, bright where it looks along it.
-  const glass = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        toneMapped: false,
-        uniforms: { tint: { value: palette.signalGlow } },
-        vertexShader:
-          "varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }",
-        fragmentShader:
-          "uniform vec3 tint; varying vec3 vN; varying vec3 vV; void main() { float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); gl_FragColor = vec4(tint, mix(0.1, 0.7, rim));\n#include <colorspace_fragment>\n}",
-      }),
-    [palette],
-  );
+  const geometry = useMemo(() => new THREE.TubeGeometry(curve, 160, TUBE_R, 28, false), [curve]);
+  const glass = useMemo(() => glassMaterial(palette.signalGlow, 0.1, 0.7), [palette]);
   useEffect(() => () => glass.dispose(), [glass]);
-  const riders = [0, 1, 2, 3].map(() => useGhostState({ position: [0, 0, 0], scale: 0.32, still: true })); // eslint-disable-line react-hooks/rules-of-hooks -- fixed count
-  const presser = useGhostState({ position: [x0 - 7.2, 0.9, 1.4] });
-  const keyLight = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.carve, toneMapped: false }), [palette]);
+  const riders = [0, 1, 2, 3].map(() => useGhostState({ position: [0, 0, 0], scale: RIDER, still: true })); // eslint-disable-line react-hooks/rules-of-hooks -- fixed count
+  const presser = useGhostState({ position: [x0 - PRESSER_X, 0.9, 1.2] });
+  const keyLight = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.carve }), [palette]);
   useEffect(() => () => keyLight.dispose(), [keyLight]);
   const spark = useRef<THREE.Mesh>(null!);
   const tip = useRef<THREE.Mesh>(null!);
@@ -598,7 +586,7 @@ export function ConnectStation() {
     const pressed = smoothstep(0.08, 0.16, p);
     const grown = smoothstep(0.16, 0.5, p);
     // A tap on the device lights its button and sends one bright packet as far as the tunnel has grown.
-    const sent = (time.current - tapped.current) / 1.8;
+    const sent = since(time.current, tapped.current) / 1.8;
     button.current.color.copy(palette.mid).lerp(palette.signalGlow, Math.max(pressed, 1 - sent));
     spark.current.visible = sent < Math.min(1, grown);
     if (spark.current.visible) curve.getPointAt(sent, spark.current.position);
@@ -608,7 +596,7 @@ export function ConnectStation() {
     // The ghost leans in to the device, touches the button with narrowed eyes, and comes back.
     const press = Math.sin(pressed * Math.PI);
     const g = presser.current;
-    g.position.x = x0 - 7.2 + press * 0.75;
+    g.position.x = x0 - PRESSER_X + press * 0.65;
     g.lag = press * 0.6;
     g.open = 1 - press * 0.55;
     g.look = 1;
@@ -624,7 +612,7 @@ export function ConnectStation() {
       // A rider comes out of the device and goes into the globe by a fade, and rides only the tunnel that is there.
       s.fade = smoothstep(0, 0.1, u) * (1 - smoothstep(0.9, 1, u)) * smoothstep(u, u + 0.06, grown);
       const pt = curve.getPointAt(u, SPOT);
-      s.position.set(pt.x, pt.y - 0.42, pt.z);
+      s.position.set(pt.x, pt.y - RIDER_MIDDLE * RIDER, pt.z);
       s.lag = 0.8;
       s.phase = smoothstep(wallX - 1.6, wallX - 1, pt.x) * (1 - smoothstep(wallX + 1, wallX + 1.6, pt.x));
     });
@@ -640,7 +628,7 @@ export function ConnectStation() {
         <Phone x={x0 - 5} h={3.4}>
           <mesh position={[0, 0.25, 0]}>
             <ringGeometry args={[0.38, 0.55, 32]} />
-            <meshBasicMaterial ref={button} color={palette.mid} toneMapped={false} />
+            <meshBasicMaterial ref={button} color={palette.mid} />
           </mesh>
           <group position={[0, -0.9, 0]} scale={1.7}>
             <Key material={keyLight} />
@@ -649,39 +637,36 @@ export function ConnectStation() {
       </group>
       <mesh ref={spark} visible={false} userData={{ noShadow: true }}>
         <sphereGeometry args={[0.3, 16, 12]} />
-        <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+        <meshBasicMaterial color={palette.signalGlow} />
       </mesh>
       <mesh ref={tip} scale={0} userData={{ noShadow: true }}>
         <sphereGeometry args={[0.2, 12, 8]} />
-        <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+        <meshBasicMaterial color={palette.signalGlow} />
       </mesh>
       {holeAt.map(({ at: hole }, i) => (
         <mesh key={i} ref={(h) => void (holes.current[i] = h)} position={hole} rotation-y={Math.PI / 2} userData={{ noShadow: true }}>
-          <torusGeometry args={[0.52, 0.06, 8, 32]} />
-          <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+          <torusGeometry args={[TUBE_R + 0.1, 0.06, 10, 40]} />
+          <meshBasicMaterial color={palette.signalGlow} />
         </mesh>
       ))}
-      <Shadow x={x0 - 5} w={1.4} d={0.5} />
       <mesh ref={tube} geometry={geometry} material={glass} />
       {/* The port on top of the device that the tunnel comes out of. */}
       <group position={[x0 - 5, 3.45, 0]}>
-        <mesh position={[0, 0.03, 0]}>
-          <cylinderGeometry args={[0.5, 0.56, 0.14, 24]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.5} metalness={0.4} />
+        <mesh position={[0, 0.03, 0]} material={ink}>
+          <cylinderGeometry args={[TUBE_R + 0.08, TUBE_R + 0.14, 0.14, 32]} />
         </mesh>
-        <mesh position={[0, 0.12, 0]} rotation-x={Math.PI / 2}>
-          <torusGeometry args={[0.46, 0.06, 8, 32]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.5} metalness={0.4} />
+        <mesh position={[0, 0.12, 0]} rotation-x={Math.PI / 2} material={ink}>
+          <torusGeometry args={[TUBE_R + 0.04, 0.06, 10, 40]} />
         </mesh>
       </group>
-      <BrickTower x={wallX} h={6} />
+      <BrickTower x={wallX} h={6.25} />
       {[0, 0.35, 0.7].map((u, i) => {
         const pt = curve.getPointAt(u);
         return (
           <pointLight
             key={u}
             ref={(l) => void (lights.current[i] = l)}
-            position={i === 0 ? [x0 - 5, 2.4, 1.2] : [pt.x, pt.y - 0.6, 0.8]}
+            position={i === 0 ? [x0 - 5, 2, 0.95] : [pt.x, pt.y - 0.6, 0.8]}
             color={palette.signal}
             distance={9}
             decay={1.6}
@@ -698,19 +683,15 @@ export function ConnectStation() {
   );
 }
 
-/** Where the three barriers stand, from the station, and the size of one. */
-const DOORS = [-3.6, 0, 3.6];
-const DOOR_W = 1.5;
-const DOOR_H = 3.6;
-const DOOR_D = 1.8;
-/** The crack of a passed barrier, down its front from under the lamp, in shares of its width and height. */
-const DOOR_CRACK: [number, number, number][] = [
-  [0, 0],
-  [0.14, -0.13],
-  [-0.08, -0.28],
-  [0.11, -0.44],
-  [-0.03, -0.6],
-].map(([x, y]) => [x! * DOOR_W, y! * DOOR_H, 0]);
+/** The radius of the tunnel, the size of the ghosts that ride in it, and the middle of a ghost over its hem. */
+const TUBE_R = 0.5;
+const RIDER = 0.24;
+const RIDER_MIDDLE = 1.4;
+/** How far left of the station the ghost that taps waits: at full reach it stands beside the button, not over it. */
+const PRESSER_X = 7.45;
+
+/** Where the three barriers stand, from the station. */
+const GATES = [-4, -0.4, 3.2];
 
 /**
  * The barriers (BarrierScene.kt). Three barriers stand on the road to the open internet, each with the eye of a
@@ -720,31 +701,29 @@ export function BarrierStation() {
   const palette = usePalette();
   const chapter = useChapter();
   const x0 = station("barrier");
-  const ghost = useGhostState({ position: [x0 - 6.4, 1.1, 0.2] });
-  const lamps = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
-  const cracks = useRef<(THREE.Group | null)[]>([]);
-  const passed = useRef(DOORS.map(() => ({ current: Infinity })));
+  const ghost = useGhostState({ position: [x0 - 6.9, 1.1, 0.1] });
+  const parts = useGateParts();
+  const gates = useMemo(() => GATES.map(() => ({ current: { scanned: 0, passed: 0 } as GateState })), []);
+  const struck = useRef(GATES.map(() => ({ current: Infinity })));
 
   useFrame(() => {
     const p = local(chapter.current, at("barrier"));
     const walk = smoothstep(0.04, 0.6, p);
     const g = ghost.current;
-    const x = mix(x0 - 6.4, x0 + 5.6, walk);
+    const x = mix(x0 - 6.9, x0 + 5.9, walk);
     g.position.x = x;
     g.lag = Math.sin(walk * Math.PI) * 0.7;
     g.look = 1;
     let inside = 0;
-    DOORS.forEach((dx, i) => {
+    GATES.forEach((dx, i) => {
       const door = x0 + dx;
-      inside = Math.max(inside, smoothstep(door - 1.7, door - 1, x) * (1 - smoothstep(door + 1, door + 1.7, x)));
-      const through = smoothstep(door - 0.2, door + 1.4, x);
-      lamps.current[i]?.color.copy(palette.dangerGlow).lerp(palette.signalGlow, through);
-      const crack = cracks.current[i];
-      if (crack) crack.visible = through > 0.01;
-      crack?.scale.setY(Math.max(0.01, through));
+      inside = Math.max(inside, smoothstep(door - 2.1, door - 1.4, x) * (1 - smoothstep(door + 1.4, door + 2.1, x)));
+      const state = gates[i]!.current;
+      state.scanned = smoothstep(door - 2.8, door - 2.3, x);
+      state.passed = smoothstep(door - 0.3, door + 1.4, x);
       // Chips fall as the crack opens.
-      if (crossed(passed.current[i]!, through, 0.3)) {
-        burst(SPOT.set(door + 0.2, DOOR_H * 0.6, DOOR_D / 2 + 0.1), palette.stone, 5, { speed: 1.6, size: 0.08, gravity: 9, span: 1.6 });
+      if (crossed(struck.current[i]!, state.passed, 0.3)) {
+        burst(SPOT.set(door + 0.1, GATE_H * 0.56, 0.6), palette.stone, 6, { speed: 1.6, size: 0.08, gravity: 9, span: 1.6 });
       }
     });
     g.phase = inside;
@@ -752,31 +731,8 @@ export function BarrierStation() {
 
   return (
     <group>
-      {DOORS.map((dx, i) => (
-        <group key={dx} position={[x0 + dx, 0, 0]}>
-          <mesh position={[0, 0.12, 0]}>
-            <boxGeometry args={[DOOR_W + 0.5, 0.24, DOOR_D + 0.4]} />
-            <meshStandardMaterial color={palette.ink} roughness={0.6} metalness={0.3} />
-          </mesh>
-          <RoundedBox args={[DOOR_W, DOOR_H, DOOR_D]} radius={0.1} smoothness={3} position={[0, DOOR_H / 2 + 0.2, 0]}>
-            <meshStandardMaterial color={palette.stone} roughness={0.85} />
-          </RoundedBox>
-          {/* The eye of the barrier's scanner, in a hood. */}
-          <group position={[0, DOOR_H - 0.35, DOOR_D / 2 + 0.03]}>
-            <mesh>
-              <torusGeometry args={[0.24, 0.06, 8, 28]} />
-              <meshStandardMaterial color={palette.ink} roughness={0.5} metalness={0.4} />
-            </mesh>
-            <mesh userData={{ noShadow: true }}>
-              <sphereGeometry args={[0.18, 16, 12]} />
-              <meshBasicMaterial ref={(m) => void (lamps.current[i] = m)} color={palette.dangerGlow} toneMapped={false} />
-            </mesh>
-          </group>
-          <group ref={(c) => void (cracks.current[i] = c)} position={[0, DOOR_H - 0.75, DOOR_D / 2 + 0.02]} visible={false}>
-            <Line points={DOOR_CRACK} color={palette.carve} lineWidth={2.5} />
-          </group>
-          <Shadow x={x0 + dx} w={2.2} d={1.2} />
-        </group>
+      {GATES.map((dx, i) => (
+        <Gate key={dx} x={x0 + dx} number={i + 1} state={gates[i]!} parts={parts} />
       ))}
       <Ghost state={ghost} id={7} />
       <Globe x={x0 + 7.6} />
@@ -795,6 +751,7 @@ const ROWS = [0.95, 0, -0.95];
  */
 export function RelayStation() {
   const palette = usePalette();
+  const { paper } = useMaterials();
   const time = useSceneTime();
   const x0 = station("relay");
   const crateX = x0 - 3.6;
@@ -804,8 +761,6 @@ export function RelayStation() {
   const items = useRef<(THREE.Group | null)[]>([]);
   const marks = useRef<(THREE.Mesh | null)[]>([]);
   const ghost = useGhostState({ position: [x0 + 4.2, 1, 1.2], look: -1 });
-  const paper = useMemo(() => new THREE.MeshStandardMaterial({ color: palette.paper, roughness: 0.8 }), [palette]);
-  useEffect(() => () => paper.dispose(), [paper]);
 
   useFrame(() => {
     const u = (time.current / DELIVERY) % 1;
@@ -816,7 +771,7 @@ export function RelayStation() {
       if (!item) return;
       const f = smoothstep(0.1 + i * 0.2, 0.32 + i * 0.2, u);
       const row = phoneH / 2 + 0.05 + ROWS[i]!;
-      item.position.set(mix(crateX, phoneX - 0.3, f), mix(1.5, row, f) + Math.sin(f * Math.PI) * 2, mix(0, 0.36, f));
+      item.position.set(mix(crateX, phoneX - 0.3, f), mix(CRATE.h * 0.7, row, f) + Math.sin(f * Math.PI) * 2, mix(0, 0.36, f));
       // It grows out of the crate, and goes with its row when the rows clear.
       item.scale.setScalar(smoothstep(0, 0.2, f) * clear);
       marks.current[i]?.scale.setScalar(smoothstep(0.9, 1, f) * clear);
@@ -825,38 +780,15 @@ export function RelayStation() {
 
   return (
     <group>
-      <group position={[crateX, 0, 0]}>
-        <RoundedBox args={[2.2, 1.5, 1.8]} radius={0.05} position={[0, 0.75, 0]}>
-          <meshStandardMaterial color={palette.stone} roughness={0.9} />
-        </RoundedBox>
-        {[-0.7, 0.7].map((x) => (
-          <mesh key={x} position={[x, 0.75, 0]}>
-            <boxGeometry args={[0.14, 1.53, 1.84]} />
-            <meshStandardMaterial color={palette.ink} roughness={0.5} metalness={0.4} />
-          </mesh>
-        ))}
-        {/* The dark of the open crate. */}
-        <mesh position={[0, 1.505, 0]}>
-          <boxGeometry args={[1.9, 0.02, 1.5]} />
-          <meshStandardMaterial color={palette.ink} roughness={0.9} />
-        </mesh>
-        <group ref={lid} position={[-1.1, 1.5, 0]}>
-          <mesh position={[1.15, 0.08, 0]}>
-            <boxGeometry args={[2.3, 0.16, 1.9]} />
-            <meshStandardMaterial color={palette.stone} roughness={0.9} />
-          </mesh>
-        </group>
-      </group>
-      <Shadow x={crateX} w={2.8} d={1.2} />
+      <Crate x={crateX} lid={lid} />
       <Phone x={phoneX} h={phoneH}>
         {ROWS.map((y) => (
           <mesh key={y} position={[0, y - 0.42, 0]}>
             <planeGeometry args={[1.7, 0.03]} />
-            <meshBasicMaterial color={palette.mid} toneMapped={false} />
+            <meshBasicMaterial color={palette.mid} />
           </mesh>
         ))}
       </Phone>
-      <Shadow x={phoneX} w={2.6} d={0.5} />
       {/* A server. */}
       <group ref={(g) => void (items.current[0] = g)} scale={0}>
         <RoundedBox args={[0.7, 0.42, 0.12]} radius={0.04} material={paper} />
@@ -903,7 +835,7 @@ export function RelayStation() {
           userData={{ noShadow: true }}
         >
           <sphereGeometry args={[0.11, 16, 12]} />
-          <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+          <meshBasicMaterial color={palette.signalGlow} />
         </mesh>
       ))}
       <Ghost state={ghost} id={8} />
@@ -923,7 +855,7 @@ export function NightStation() {
   const ghost = useGhostState({ position: [x0, 1, 1.4] });
   const zs = useRef<((THREE.Object3D & { fillOpacity: number }) | null)[]>([]);
   const flies = useRef<(THREE.Mesh | null)[]>([]);
-  const nightKey = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.signalGlow, toneMapped: false }), [palette]);
+  const nightKey = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.signalGlow }), [palette]);
   useEffect(() => () => nightKey.dispose(), [nightKey]);
 
   useFrame(() => {
@@ -974,7 +906,7 @@ export function NightStation() {
       {Array.from({ length: 6 }, (_, i) => (
         <mesh key={i} ref={(f) => void (flies.current[i] = f)} userData={{ noShadow: true }}>
           <sphereGeometry args={[0.06, 8, 6]} />
-          <meshBasicMaterial color={palette.signalGlow} toneMapped={false} />
+          <meshBasicMaterial color={palette.signalGlow} />
         </mesh>
       ))}
       <Tree x={x0 - 11} z={-2.5} scale={1.1} seed={23} />

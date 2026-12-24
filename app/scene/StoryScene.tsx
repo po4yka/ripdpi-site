@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, DepthOfField, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, ToneMappingMode, type DepthOfFieldEffect } from "postprocessing";
+import { BlendFunction, ToneMappingMode, type BloomEffect, type DepthOfFieldEffect } from "postprocessing";
 import { PerformanceMonitor } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -11,9 +11,12 @@ import { Captions } from "./Captions";
 import { Bursts } from "./Effects";
 import {
   arc,
+  BLOOM_FROM,
   ChapterContext,
   ClockContext,
+  makeMaterials,
   makePalette,
+  MaterialsContext,
   PaletteContext,
   pointer,
   smoothstep,
@@ -59,6 +62,23 @@ const QUALITY = [
   { dpr: 1.5, samples: 2, depthOfField: false, shadowMap: 2048 },
   { dpr: 1.25, samples: 0, depthOfField: false, shadowMap: 1024 },
 ] as const;
+
+/**
+ * Makes the bloom judge a colour by its strongest channel. Its own measure is the luminance, in which a pure red is
+ * a fifth of a white: at that measure no threshold lets the danger glow and keeps the captions still.
+ */
+function peakBloom(bloom: BloomEffect | null): void {
+  if (!bloom) return;
+  const material = bloom.luminanceMaterial;
+  material.fragmentShader = `
+    uniform sampler2D inputBuffer; uniform float threshold; uniform float smoothing; varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(inputBuffer, vUv);
+      float peak = max(texel.r, max(texel.g, texel.b));
+      gl_FragColor = texel * smoothstep(threshold, threshold + smoothing, peak);
+    }`;
+  material.needsUpdate = true;
+}
 
 /** A touch device starts one level down: its first seconds must not stutter while the monitor makes up its mind. */
 const startLevel = () => (window.matchMedia("(pointer: coarse)").matches ? 1 : 0);
@@ -229,6 +249,7 @@ interface StorySceneProps {
 
 export default function StoryScene({ animate, still, onReady, onLost }: StorySceneProps) {
   const palette = useMemo(() => makePalette(), []);
+  const materials = useMemo(() => makeMaterials(palette), [palette]);
   const chapter = useRef(chapterPosition(story.progress));
   // Under reduced motion the time stands still, so it stands at a moment that tells the story: a packet stopped
   // at the wall, ghosts on both sides of it, every eye open.
@@ -267,51 +288,55 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
       <color attach="background" args={[palette.sky]} />
       <fog attach="fog" args={[palette.horizon, 20, 70]} />
       <PaletteContext.Provider value={palette}>
-        <ChapterContext.Provider value={chapter}>
-          <ClockContext.Provider value={clock}>
-            {/* Drawing on demand has no frame rate to judge, so only the running scene is watched. It goes away while
-                the scene is off screen: the gap would count as one slow sample. */}
-            {animate ? (
-              onScreen && <PerformanceMonitor onDecline={() => setLevel((l) => Math.min(QUALITY.length - 1, l + 1))} />
-            ) : (
-              <DemandBridge />
-            )}
-            <FirstFrame onReady={onReady} />
-            <Director animate={animate} focus={focus} shadowMap={quality.shadowMap} />
-            <ShadowRig />
-            <Sky />
-            <Ground />
-            <Grass />
-            <Fence />
-            <Grove />
-            <Hills />
-            <Dust />
-            <Mist />
-            <Cable />
-            <Bursts />
-            <Captions />
-            <RipStation />
-            <WallStation />
-            <CheckpointStation />
-            <TroubleStation />
-            <ConnectStation />
-            <BarrierStation />
-            <RelayStation />
-            <NightStation />
-            {/* Only the boosted signal and danger colours exceed 1 before tone mapping, so only they bloom. */}
-            <EffectComposer multisampling={quality.samples}>
-              {quality.depthOfField ? (
-                <DepthOfField ref={focus} target={[0, 0, 0]} worldFocusRange={26} bokehScale={1.6} />
+        <MaterialsContext.Provider value={materials}>
+          <ChapterContext.Provider value={chapter}>
+            <ClockContext.Provider value={clock}>
+              {/* Drawing on demand has no frame rate to judge, so only the running scene is watched. It goes away while
+                  the scene is off screen: the gap would count as one slow sample. */}
+              {animate ? (
+                onScreen && <PerformanceMonitor onDecline={() => setLevel((l) => Math.min(QUALITY.length - 1, l + 1))} />
               ) : (
-                <></>
+                <DemandBridge />
               )}
-              <Bloom intensity={1.3} luminanceThreshold={1} luminanceSmoothing={0.25} mipmapBlur />
-              <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-              <Vignette offset={0.28} darkness={0.55} />
-              <Noise blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.06} />
-            </EffectComposer>
-          </ClockContext.Provider>
-        </ChapterContext.Provider>
+              <FirstFrame onReady={onReady} />
+              <Director animate={animate} focus={focus} shadowMap={quality.shadowMap} />
+              <ShadowRig />
+              <Sky />
+              <Ground />
+              <Grass />
+              <Fence />
+              <Grove />
+              <Hills />
+              <Dust />
+              <Mist />
+              <Cable />
+              <Bursts />
+              <Captions />
+              <RipStation />
+              <WallStation />
+              <CheckpointStation />
+              <TroubleStation />
+              <ConnectStation />
+              <BarrierStation />
+              <RelayStation />
+              <NightStation />
+              {/* A new composer for each level: one that loses its depth of field keeps a multisampled buffer whose depth
+                  format no longer agrees with the rest, and WebGL then refuses every frame. */}
+              <EffectComposer key={level} multisampling={quality.samples}>
+                {quality.depthOfField ? (
+                  <DepthOfField ref={focus} target={[0, 0, 0]} worldFocusRange={26} bokehScale={1.6} />
+                ) : (
+                  <></>
+                )}
+                <Bloom ref={peakBloom} intensity={0.9} luminanceThreshold={BLOOM_FROM} luminanceSmoothing={0.2} mipmapBlur />
+                {/* Neutral keeps the hue of the tokens. ACES turns the danger red to orange and the signal to white. */}
+                <ToneMapping mode={ToneMappingMode.NEUTRAL} />
+                <Vignette offset={0.28} darkness={0.55} />
+                <Noise blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.06} />
+              </EffectComposer>
+            </ClockContext.Provider>
+          </ChapterContext.Provider>
+        </MaterialsContext.Provider>
       </PaletteContext.Provider>
     </Canvas>
   );
