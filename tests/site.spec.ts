@@ -181,7 +181,7 @@ test("the first screen has the download and a way into the story, and takes them
   await expect(download).toBeVisible();
 });
 
-for (const [width, height] of [[1440, 900], [1280, 640], [844, 390], [390, 844], [320, 568]] as const) {
+for (const [width, height] of [[1440, 900], [1280, 640], [844, 390], [667, 375], [390, 844], [320, 568]] as const) {
   test(`the words of the first screen fit at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await openWithoutScene(page);

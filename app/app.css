@@ -84,7 +84,8 @@
 /* On a low screen the words of the first screen stand beside the title, so it must not push them down. */
 @media (orientation: landscape) and (min-width: 640px) and (max-height: 600px) {
   .first-title {
-    margin-bottom: -0.92em;
+    /* Takes back the line and the margin above it. */
+    margin-bottom: calc(16vh - max(14.1vh, 7.2rem) - 0.92em);
   }
 }
 
