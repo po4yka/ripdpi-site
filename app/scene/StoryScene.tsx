@@ -9,6 +9,7 @@ import { CHAPTERS } from "~/story/chapters";
 import { chapterPosition, story } from "~/story/progress";
 import { Captions } from "./Captions";
 import { Bursts } from "./Effects";
+import { moveFront } from "./front";
 import {
   arc,
   BLOOM_FROM,
@@ -85,10 +86,12 @@ const startLevel = () => (window.matchMedia("(pointer: coarse)").matches ? 1 : 0
 
 function Director({
   animate,
+  still,
   focus,
   shadowMap,
 }: {
   animate: boolean;
+  still: boolean;
   focus: { current: DepthOfFieldEffect | null };
   shadowMap: number;
 }) {
@@ -122,14 +125,8 @@ function Director({
     const target = chapterPosition(story.progress);
     chapter.current = animate ? THREE.MathUtils.damp(chapter.current, target, 4, delta) : target;
 
-    // The censor's red holds from the wall to the break; the tap puts the signal in its place.
-    const c = chapter.current;
-    arc.danger = smoothstep(0.6, 1.1, c) * (1 - smoothstep(3.7, 4.16, c));
-    arc.signal = smoothstep(4.16, 4.5, c);
-    const hue = arc.signal > 0 ? palette.signal : palette.danger;
-    const share = Math.max(arc.danger, arc.signal);
-    arc.tint.copy(palette.nightLight).lerp(hue, 0.5 * share);
-    arc.horizon.copy(palette.horizon).lerp(hue, 0.07 * share);
+    // The censor's red holds from the wall to the tap; the front of the signal then runs over it.
+    moveFront(chapter.current, palette, still);
     fill.current.color.copy(arc.tint);
 
     const aspect = state.size.width / state.size.height;
@@ -299,7 +296,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
                 <DemandBridge />
               )}
               <FirstFrame onReady={onReady} />
-              <Director animate={animate} focus={focus} shadowMap={quality.shadowMap} />
+              <Director animate={animate} still={still} focus={focus} shadowMap={quality.shadowMap} />
               <ShadowRig />
               <Sky />
               <Ground />

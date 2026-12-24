@@ -193,7 +193,7 @@ function standShape(): THREE.BufferGeometry {
 
 let stand: THREE.BufferGeometry | undefined;
 
-/** The open internet: a globe on a stand, as in the app. It takes the tint of the signal when the tunnel is there. */
+/** The open internet: a globe on a stand, as in the app. It takes the tint of the signal when the front passes. */
 export function Globe({ x, scale = 1 }: { x: number; scale?: number }) {
   const palette = usePalette();
   const { ink } = useMaterials();
