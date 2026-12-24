@@ -6,7 +6,7 @@ export const FEATURES = [
     title: "Find where the path fails",
     text: "Scans run probes against your network and the sites you name, and show what fails and where.",
     image: "/screens/diagnostics.webp",
-    alt: "The Diagnostics screen of RIPDPI: a completed scan with 21 probes and their results.",
+    alt: "The Diagnostics screen of RIPDPI: a completed scan with 20 probes and their results.",
   },
   {
     id: "connection",
