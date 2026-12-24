@@ -9,7 +9,7 @@ import { Crow, type CrowState } from "./Crow";
 import { burst, crossed } from "./Effects";
 import { Gate, GATE_H, useGateParts, type GateState } from "./Gate";
 import { Ghost, Shadow, useGhostState } from "./Ghost";
-import { hash, local, pointer, since, smoothstep, toPointer, useChapter, useMaterials, usePalette, useSceneTime } from "./kit";
+import { arc, hash, local, pointer, since, smoothstep, toPointer, useChapter, useMaterials, usePalette, useSceneTime } from "./kit";
 import {
   AppMark,
   BrickTower,
@@ -28,6 +28,7 @@ import {
   type LampLight,
 } from "./Props";
 import { Tree } from "./Scenery";
+import { finaleGhost } from "./shots";
 import { cord, merged } from "./shapes";
 import { FONT, Tomb, TOMB_FRONT, TOMB_H, type TombState } from "./Tomb";
 
@@ -254,7 +255,7 @@ export function WallStation() {
             <sphereGeometry args={[0.17, 16, 12]} />
             <meshBasicMaterial color={palette.dangerGlow} />
           </mesh>
-          <mesh ref={cone} geometry={beamGeometry} material={beamLight} userData={{ noShadow: true }} />
+          <mesh ref={cone} geometry={beamGeometry} material={beamLight} userData={{ noShadow: true, leaves: true }} />
           {/* In the lens: three.js puts a spot light one unit up when it has no place of its own. */}
           <spotLight ref={spot} position={[0, -0.14, 0]} color={palette.danger} intensity={260} distance={24} angle={0.2} penumbra={0.35} decay={1.8} />
           <object3D ref={spotTarget} position={[0, -7.6, 0]} />
@@ -380,7 +381,7 @@ export function CheckpointStation() {
       <Board position={[x0, 6.58, -0.4]} text={board} />
       <group ref={stamp} position={[x0, 4.4, 0.6]}>
         {/* The plate that prints, the tray that holds it, and the block that presses it. */}
-        <mesh position={[0, 0.05, 0]}>
+        <mesh position={[0, 0.05, 0]} userData={{ leaves: true }}>
           <boxGeometry args={[1.8, 0.1, 1.2]} />
           <meshBasicMaterial color={palette.dangerGlow} />
         </mesh>
@@ -476,7 +477,8 @@ export function TroubleStation() {
       if (pointer.idle < 4 && i <= BREAK) {
         on = Math.max(on, 1 - smoothstep(0.08, 0.2, toPointer(frame, lampAt.set(posts[i]!, LAMP_Y, 0), near).length()));
       }
-      lamp.light(i === BREAK ? palette.dangerGlow : palette.signalGlow, on);
+      // Seen from the end of the route the line is live: every lamp carries the signal.
+      lamp.light(i === BREAK && arc.finale === 0 ? palette.dangerGlow : palette.signalGlow, Math.max(on, arc.finale));
     });
     // One signal light rides the last lit lamp; the break has its own red light.
     let last = 0;
@@ -484,7 +486,7 @@ export function TroubleStation() {
     // Under the lamp, clear of the ghost that floats over it: any nearer and its hem burns out.
     signalLight.current.position.set(posts[last]!, 2, 0.9);
     signalLight.current.intensity = 11 * tested(0);
-    dangerLight.current.intensity = 34 * tested(BREAK);
+    dangerLight.current.intensity = 34 * tested(BREAK) * (1 - arc.finale);
     const g = ghost.current;
     // It leans the way it goes: forward as the reader scrolls on, back as the reader scrolls back, not at all at rest.
     const step = gx - g.position.x;
@@ -858,19 +860,24 @@ export function NightStation() {
   const nightKey = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.signalGlow }), [palette]);
   useEffect(() => () => nightKey.dispose(), [nightKey]);
 
-  useFrame(() => {
+  useFrame((frame) => {
     const t = time.current;
     const g = ghost.current;
     const u = (Math.sin(t * 0.3) + 1) / 2;
     g.position.set(mix(x0 - 1.5, x0 + 2.5, u), 1.1, 1.6);
-    g.lag = Math.cos(t * 0.3) * 0.5;
+    g.lag = Math.cos(t * 0.3) * 0.5 * (1 - arc.finale);
+    // At the end it leaves its round and stands beside the words, in front of the route it kept.
+    const spot = finaleGhost(frame.size.width / frame.size.height, frame.size.height);
+    g.position.lerp(SPOT.set(spot.x, 0.7, spot.z), arc.finale);
+    g.scale = mix(1, spot.scale, arc.finale);
     zs.current.forEach((z, i) => {
       if (!z) return;
       const k = (t * 0.35 + i / 3) % 1;
       z.position.set(x0 - 6.5 + k * 0.8, 3.2 + k * 2.2, 0.3);
       z.scale.setScalar(0.5 + k * 0.5);
       // Each letter comes out of the phone and thins away as it rises.
-      z.fillOpacity = smoothstep(0, 0.15, k) * (1 - k) * 0.9;
+      // Flat letters: they go before the camera has turned to their edge.
+      z.fillOpacity = smoothstep(0, 0.15, k) * (1 - k) * 0.9 * Math.max(0, 1 - 3 * arc.finale);
     });
     // The key on the sleeping phone breathes.
     nightKey.color.copy(palette.signalGlow).multiplyScalar(0.6 + 0.4 * Math.sin(t * 2.1));
@@ -882,7 +889,8 @@ export function NightStation() {
         0.9 + hash(i + 50) * 2.6 + Math.sin(t * 0.5 + i * 2.3) * 0.4,
         -1 + hash(i + 60) * 3.5,
       );
-      f.scale.setScalar(0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 1.3 + i * 2.9)));
+      // The last camera stands among them: there they are blots, so they go out.
+      f.scale.setScalar((0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 1.3 + i * 2.9))) * (1 - arc.finale));
     });
   });
 
@@ -909,7 +917,8 @@ export function NightStation() {
           <meshBasicMaterial color={palette.signalGlow} />
         </mesh>
       ))}
-      <Tree x={x0 - 11} z={-2.5} scale={1.1} seed={23} />
+      {/* It throws no moon shadow: in the last shot its branches would lie as scratches over the ghost's face. */}
+      <Tree x={x0 - 11} z={-2.5} scale={1.1} seed={23} far />
     </group>
   );
 }

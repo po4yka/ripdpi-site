@@ -2,8 +2,8 @@ import * as THREE from "three";
 
 import { SHEET, SHEET_HEM } from "~/story/ghost";
 
-/** The step of the grid that the sheet is cut on, in the ghost's units. */
-const CELL = 0.065;
+/** The step of the grid that the sheet is cut on, in the ghost's units. A ghost drawn small needs fewer. */
+const FINE = 0.065;
 /** The sheet stands this far outside its outline, so the thin tips of the hem have some body. */
 const OUTSET = 0.05;
 /** Half the thickness of the body, and the distance from the edge at which the sheet reaches it. */
@@ -50,14 +50,15 @@ function depthIn(points: THREE.Vector2[], x: number, y: number): number {
   return THREE.MathUtils.lerp(plain, mean, THREE.MathUtils.smoothstep(plain, 0.05, 0.14)) + OUTSET;
 }
 
-let sheet: THREE.BufferGeometry | undefined;
+const sheets = new Map<number, THREE.BufferGeometry>();
 
 /**
  * The sheet of the ghost as a body: the outline of the app icon from the front, round like a pillow from the side.
- * One geometry for every ghost of the page: the shader moves its hem, so no ghost needs vertices of its own.
+ * One geometry for every ghost of a size: the shader moves its hem, so no ghost needs vertices of its own.
  */
-export function sheetGeometry(): THREE.BufferGeometry {
-  if (sheet) return sheet;
+export function sheetGeometry(CELL = FINE): THREE.BufferGeometry {
+  const made = sheets.get(CELL);
+  if (made) return made;
   const points = outline();
   const box = new THREE.Box2().setFromPoints(points).expandByScalar(OUTSET + CELL);
   const columns = Math.ceil((box.max.x - box.min.x) / CELL) + 1;
@@ -134,7 +135,8 @@ export function sheetGeometry(): THREE.BufferGeometry {
       }
     }
   }
-  sheet = new THREE.BufferGeometry();
+  const sheet = new THREE.BufferGeometry();
+  sheets.set(CELL, sheet);
   sheet.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
   sheet.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
   sheet.setIndex(index);

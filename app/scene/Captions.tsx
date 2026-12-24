@@ -11,6 +11,8 @@ import { FONT } from "./Tomb";
 
 /** The captions stand in the landscape, behind the props, so the stone, the wall and the ghosts pass in front. */
 const DEPTH = -4.5;
+/** How far from the last camera its caption stands: behind the night ghost, before the first station. */
+const FINALE_DEPTH = 26;
 const LINE_HEIGHT = 0.92;
 /** The foot of the page header and a gap, in CSS pixels: a caption starts under it. */
 const HEADER = 84;
@@ -45,8 +47,9 @@ export function Captions() {
     return Math.min(0.43, (0.5 - left / size.width) / 1.08);
   }, [size.width]);
   const layout = CHAPTERS.map((ch, i) => {
-    const shot = shotAt(i, aspect);
-    const distance = shot.z * backOff(aspect) - DEPTH;
+    const shot = shotAt(i, aspect, size.height);
+    const end = shot.lookZ !== undefined;
+    const distance = end ? FINALE_DEPTH : shot.z * backOff(aspect) - DEPTH;
     const width = 2 * distance * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
     const height = width / aspect;
     const maxWidth = width * (shot.captionWidth ?? 0.82);
@@ -57,13 +60,24 @@ export function Captions() {
     const room = height * (0.5 - HEADER / size.height);
     const fontSize = Math.min(widest, room / (lineCount(ch.caption, maxWidth / widest) * LINE_HEIGHT));
     const block = lineCount(ch.caption, maxWidth / fontSize) * fontSize * LINE_HEIGHT;
+    if (end) {
+      // The last shot looks along the route, not across it: its caption stands square to that view, in its own frame.
+      const view = new THREE.Object3D();
+      view.position.set(shot.x, shot.y, shot.z);
+      // An object turns its front to what it looks at, and a camera its back: the caption faces the camera.
+      view.lookAt(shot.x * 2 - shot.lookX, shot.y * 2 - shot.lookY, shot.z * 2 - shot.lookZ!);
+      const at = new THREE.Vector3(-width * start, Math.min(height * (shot.caption ?? 0.27), room - block / 2), -distance);
+      view.updateMatrixWorld();
+      at.applyMatrix4(view.matrixWorld);
+      return { x: at.x, y: at.y, z: at.z, turn: view.quaternion.clone(), maxWidth, fontSize };
+    }
     // The camera looks up, so behind the look point the middle of the frame stands higher than the look point.
     const far = backOff(aspect);
     const rise = shot.lookY - shot.y - (far - 1) * 0.8;
     const middle = shot.lookY + (far - 1) * 0.8 + (rise * -DEPTH) / (shot.z * far);
     const top = middle + room;
     const y = Math.min(shot.lookY + height * (shot.caption ?? 0.27), top - block / 2);
-    return { x: shot.lookX - width * start, y, maxWidth, fontSize };
+    return { x: shot.lookX - width * start, y, z: DEPTH, turn: undefined, maxWidth, fontSize };
   });
 
   useFrame(() => {
@@ -74,15 +88,15 @@ export function Captions() {
       const a = i === 0 ? 1 - smoothstep(0.16, 0.28, c) : chapterShown(i, c);
       t.visible = a > 0.005;
       t.fillOpacity = a;
-      // Rises a little as it comes in, and keeps rising as it goes.
-      t.position.y = layout[i]!.y + (1 - smoothstep(-0.12, 0.1, c - i)) * -0.6 + smoothstep(0.5, 0.8, c - i) * 0.6;
+      // Rises a little as it comes in, and keeps rising as it goes. The last one stays, so it stands still.
+      t.position.y = layout[i]!.y + (1 - smoothstep(-0.12, 0.1, c - i)) * -0.6 + (i < CHAPTERS.length - 1 ? smoothstep(0.5, 0.8, c - i) * 0.6 : 0);
     });
   });
 
   return (
     <group userData={{ noShadow: true }}>
       {CHAPTERS.map((ch, i) => {
-        const { x, y, maxWidth, fontSize } = layout[i]!;
+        const { x, y, z, turn, maxWidth, fontSize } = layout[i]!;
         return (
           <Text
             key={ch.id}
@@ -92,7 +106,8 @@ export function Captions() {
             maxWidth={maxWidth}
             lineHeight={LINE_HEIGHT}
             letterSpacing={-0.045}
-            position={[x, y, DEPTH]}
+            position={[x, y, z]}
+            quaternion={turn}
             anchorX="left"
             anchorY="middle"
             color={color}

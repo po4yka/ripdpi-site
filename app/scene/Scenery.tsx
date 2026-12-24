@@ -553,6 +553,8 @@ export function Mist() {
       if (!m?.map) return;
       m.color.copy(arc.tint);
       m.map.offset.x = time.current * layers[i]!.speed;
+      // Seen along the route a band is a grey streak.
+      m.opacity = layers[i]!.o * (1 - arc.finale);
     });
   });
   return (
@@ -582,7 +584,7 @@ const CLIPS = Math.floor((TO - FROM) / CLIP_STEP);
 const size = new THREE.Vector3();
 const SPAN = 48;
 // Behind the props: the ground in front of them is under the foot of the frame.
-const CABLE_Z = -1.6;
+export const CABLE_Z = -1.6;
 
 /**
  * The line of the whole route, on the ground behind the stations. It is dead until the tap; then it carries
@@ -593,6 +595,7 @@ export function Cable() {
   const time = useSceneTime();
   const { ink } = useMaterials();
   const line = useRef<THREE.MeshBasicMaterial>(null!);
+  const core = useRef<THREE.Mesh>(null!);
   const packets = useRef<THREE.InstancedMesh>(null!);
   const clips = useRef<THREE.InstancedMesh>(null!);
   const m = useMemo(() => new THREE.Matrix4(), []);
@@ -604,7 +607,10 @@ export function Cable() {
     line.current.color.copy(palette.ink).lerp(palette.signalGlow, arc.signal);
     packets.current.visible = arc.signal > 0;
     // The packets keep their places in the world; only the stretch near the camera is drawn.
-    const from = camera.position.x - SPAN / 2;
+    // At the end the camera looks back along the route, so the stretch lies before it.
+    const from = camera.position.x - SPAN * (0.5 + 0.5 * arc.finale);
+    // Thicker there, or the far cable is thinner than a pixel and breaks up.
+    core.current.scale.set(1 + arc.finale, 1, 1 + arc.finale);
     for (let i = 0; i < PACKETS; i++) {
       const x = time.current * 5 + (i * SPAN) / PACKETS - from;
       // A capsule stands up; on the cable it lies along it.
@@ -616,7 +622,7 @@ export function Cable() {
   return (
     <group userData={{ noShadow: true }}>
       {/* The cable lies in clips of iron. Its core carries the light. */}
-      <mesh position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
+      <mesh ref={core} position={[(FROM + TO) / 2, 0.07, CABLE_Z]} rotation-z={Math.PI / 2}>
         <cylinderGeometry args={[0.045, 0.045, TO - FROM, 10]} />
         <meshBasicMaterial ref={line} color={palette.ink} />
       </mesh>

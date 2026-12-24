@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { Shadow } from "./Ghost";
-import { hash, noiseTexture, since, smoothstep, useMaterials, usePalette, useSceneTime, type Palette } from "./kit";
+import { arc, hash, noiseTexture, since, smoothstep, useMaterials, usePalette, useSceneTime, type Palette } from "./kit";
 import { block, crackGeometry, growCrack, merged, rod, toned } from "./shapes";
 import { FONT } from "./Tomb";
 
@@ -205,6 +205,8 @@ export function Gate({
     wasOpen.current = open;
     const age = since(t, popped.current);
     lamp.current.scale.setScalar(open ? 1 + Math.exp(-age * 7) * Math.sin(age * 18) * 0.35 : 1);
+    // It turns to the reader who looks back at it from the end of the route.
+    lamp.current.rotation.y = arc.finale * 2;
     face.current.color.copy(dull).lerp(palette.signalGlow, smoothstep(0.46, 0.54, passed));
     const looks = open ? 0 : scanned;
     if (label.current) label.current.fillOpacity = open ? 0 : 1 - scanned;
@@ -231,7 +233,7 @@ export function Gate({
         <boxGeometry args={[OPEN * 2, SPRING + OPEN, 0.18]} />
       </mesh>
       {cracks.map((g, i) => (
-        <mesh key={i} ref={(m) => void (cracked.current[i] = m)} geometry={g} position-z={i === 3 ? DEPTH / 2 + 0.07 : DOOR_Z + 0.02} userData={{ noShadow: true }}>
+        <mesh key={i} ref={(m) => void (cracked.current[i] = m)} geometry={g} position-z={i === 3 ? DEPTH / 2 + 0.07 : DOOR_Z + 0.02} userData={{ noShadow: true, leaves: true }}>
           <meshBasicMaterial vertexColors />
         </mesh>
       ))}
@@ -250,7 +252,7 @@ export function Gate({
         <mesh position={[0, 0, 0.18]} material={ink}>
           <torusGeometry args={[0.47, 0.05, 10, 40]} />
         </mesh>
-        <mesh position={[0, 0, 0.185]} userData={{ noShadow: true }}>
+        <mesh position={[0, 0, 0.185]} userData={{ noShadow: true, far: true }}>
           <circleGeometry args={[0.45, 40]} />
           <meshBasicMaterial ref={face} color={dull} />
         </mesh>

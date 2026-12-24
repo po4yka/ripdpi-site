@@ -157,7 +157,7 @@ export function BrickTower({ x, w = 2.2, h = 7.5, d = 2.2 }: { x: number; w?: nu
       </mesh>
       {/* The coping, and the wire along it. */}
       <RoundedBox args={[w + 0.34, 0.24, d + 0.34]} radius={0.05} smoothness={2} position={[0, h + 0.11, 0]} material={stone} />
-      <mesh geometry={shapes.wire} position={[0, h + 0.2, 0]} material={ink} />
+      <mesh geometry={shapes.wire} position={[0, h + 0.2, 0]} material={ink} userData={{ fine: true }} />
     </group>
   );
 }
@@ -217,7 +217,7 @@ export function Globe({ x, scale = 1 }: { x: number; scale?: number }) {
       </mesh>
       {/* The axis leans, as a desk globe's does; the grid turns about it. */}
       <group position={[0, 2.4, 0]} rotation-z={-0.41}>
-        <mesh ref={lines} geometry={globeGrid()} material={ink} />
+        <mesh ref={lines} geometry={globeGrid()} material={ink} userData={{ fine: true }} />
       </group>
       <mesh geometry={(stand ??= standShape())} material={ink} />
     </group>
@@ -459,7 +459,7 @@ export function LampPost({ x, lamp }: { x: number; lamp: (l: LampLight | null) =
       <Shadow x={0} w={0.42} d={0.24} />
       <mesh geometry={(postIron ??= postShape())} material={ink} />
       <group position={[0, LAMP_Y, 0]} userData={{ noShadow: true }}>
-        <mesh>
+        <mesh userData={{ far: true }}>
           <sphereGeometry args={[0.15, 20, 14]} />
           <meshBasicMaterial ref={core} color={palette.ink} />
         </mesh>
