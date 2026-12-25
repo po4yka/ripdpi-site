@@ -185,7 +185,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
               <RelayStation />
               <NightStation />
               <WarmUp title={title} />
-              <Post level={level} quality={quality} focus={focus} />
+              <Post quality={quality} focus={focus} />
             </ClockContext.Provider>
           </ChapterContext.Provider>
         </MaterialsContext.Provider>

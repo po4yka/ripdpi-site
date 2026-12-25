@@ -216,7 +216,7 @@ class Rehearsal {
 }
 
 /** The lens of the scene: focus, bloom, tone, vignette and grain. */
-export function Post({ quality, focus }: { level: number; quality: Quality; focus: RefObject<DepthOfFieldEffect | null> }) {
+export function Post({ quality, focus }: { quality: Quality; focus: RefObject<DepthOfFieldEffect | null> }) {
   // The composer and its effects are those of the first level: see `Steps`.
   const [first] = useState(quality);
   const composer = useRef<EffectComposerImpl>(null);
