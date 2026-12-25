@@ -148,6 +148,43 @@ test("no line is wider in the caption's font than the layout takes it to be", as
   words.forEach((word, i) => expect(widths[i]! + word.length * LETTER_SPACING, word).toBeLessThanOrEqual(ems(word) + 0.01));
 });
 
+test("the page's words change with the scene, and with the scroll once the scene is off screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await expect(page.locator("h1")).toHaveClass(/sr-only/, { timeout: 60_000 });
+  /** Scrolls at once to a story position, and gives what the page shows after the scroll and before the scene has caught up. */
+  const jump = (c: number) =>
+    page.evaluate(async (at) => {
+      const root = document.querySelector<HTMLElement>("[data-chapter]")!.parentElement!.parentElement!;
+      const scrolled = new Promise((done) => addEventListener("scroll", done, { once: true }));
+      scrollTo({ top: ((root.offsetHeight - innerHeight) * at) / 9, behavior: "instant" });
+      await scrolled;
+      // The page hears of the scroll in the next frame. Two frames are too few for the scene to get to the next words.
+      for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+      return {
+        current: [...document.querySelectorAll("[data-rail]")].findIndex((a) => a.getAttribute("aria-current") === "true"),
+        old: Number(document.querySelector<HTMLElement>("#wall [data-fade]:last-child")!.style.opacity),
+      };
+    }, c);
+  const wall = page.locator("#wall [data-fade]").last();
+  await jump(1.3);
+  await expect(wall).toHaveCSS("opacity", "1", { timeout: 30_000 });
+  // The rail follows the reader at once; the words wait for the scene.
+  expect(await jump(2.3)).toEqual({ current: 2, old: 1 });
+  await expect(wall).toHaveCSS("opacity", "0", { timeout: 30_000 });
+  await expect(page.locator("#checkpoint [data-fade]").last()).toHaveCSS("opacity", "1", { timeout: 30_000 });
+  // Under the story the scene draws nothing, and the words are those of the end of the story.
+  await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  await expect(page.locator("#get [data-interactive]")).toHaveCSS("visibility", "visible");
+  await expect(wall).toHaveCSS("opacity", "0");
+  // A paused scene still brings the words along.
+  await jump(1.3);
+  await expect(wall).toHaveCSS("opacity", "1", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Pause motion" }).click();
+  await jump(2.3);
+  await expect(wall).toHaveCSS("opacity", "0", { timeout: 30_000 });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   for (const id of ["features", "questions"]) {

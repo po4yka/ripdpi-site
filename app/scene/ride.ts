@@ -103,6 +103,50 @@ export function ridePace(c: number): number {
   return 0.145 + 5 * (1 - zone) ** 2;
 }
 
+/** The fastest that a jump over chapters passes by, in chapters a second. */
+const PASS = 6.5;
+
+/** The story position that the scene shows, and its speed in chapters a second. */
+export interface Motion {
+  at: number;
+  speed: number;
+}
+
+/**
+ * How fast the scene follows the scroll. It is a critically damped spring: 98% of a jump is done after 5.8 / FOLLOW
+ * seconds, and a steady scroll is 2 / FOLLOW seconds ahead.
+ */
+const FOLLOW = 6.5;
+
+/**
+ * Moves the story position toward `target`. This is the one lag between the scroll and the camera. The speed has no
+ * steps, so the notches of a wheel do not show, and the position never passes a target that stands. `rides` is the
+ * share of the ride in the camera: the ride has its own pace, and a jump that passes by it does not.
+ */
+export function follow(m: Motion, target: number, rides: number, dt: number): void {
+  if (dt <= 0) return;
+  const gap = m.at - target;
+  // A reader who turns back brings the target nearer at once. More speed than this would carry the scene past it.
+  const most = -FOLLOW * gap;
+  if (m.speed * most >= 0 && Math.abs(m.speed) > Math.abs(most)) m.speed = most;
+  const decay = Math.exp(-FOLLOW * dt);
+  const pull = (m.speed + FOLLOW * gap) * dt;
+  const step = target + (gap + pull) * decay - m.at;
+  const pace = THREE.MathUtils.lerp(PASS, ridePace(m.at), rides);
+  if (Math.abs(step) > pace * dt) {
+    m.speed = Math.sign(step) * pace;
+    m.at += m.speed * dt;
+  } else {
+    m.speed = (m.speed - FOLLOW * pull) * decay;
+    m.at += step;
+  }
+  // The end of the way is too small to see, and a scene that is there can rest.
+  if (Math.abs(m.at - target) < 1e-4 && Math.abs(m.speed) < 1e-3) {
+    m.at = target;
+    m.speed = 0;
+  }
+}
+
 const from = new THREE.Vector3();
 const aim = new THREE.Vector3();
 const enter = TUNNEL.getPointAt(ENTER);
@@ -156,8 +200,8 @@ export function ridePose(q: number, a: Pose, b: Pose, aspect: number, out: Pose)
   pitch += (portPitch - pitch) * toPort;
   pitch += (tunnelPitch - pitch) * toTunnel;
   pitch += (pitchOf(aim) - pitch) * toSide;
-  // At each end the look point is as far off as that of the shot there. A camera that lags swings about that point, so
-  // a point that jumps nearer or farther would show.
+  // At each end the look point is as far off as that of the shot there. The pointer swings the camera about that point,
+  // so a point that jumps nearer or farther would show.
   let reach = a.look.distanceTo(a.at);
   reach += (6 - reach) * toTunnel;
   reach += (b.look.distanceTo(b.at) - reach) * toSide;

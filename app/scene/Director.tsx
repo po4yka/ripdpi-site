@@ -8,7 +8,7 @@ import { opening } from "~/story/opening";
 import { chapterPosition, story } from "~/story/progress";
 import { moveFront } from "./front";
 import { arc, moonlight, pointer, smoothstep, useChapter, usePalette, useSceneTime } from "./kit";
-import { blendPose, ride, rideHold, ridePace, ridePose, ridePosition, wantsRide, type Pose } from "./ride";
+import { blendPose, follow, ride, rideHold, ridePose, ridePosition, wantsRide, type Pose } from "./ride";
 import { MOON_DIR } from "./Scenery";
 import { cameraAt, dolly, finaleShot, FOV, shotAt, travelAt } from "./shots";
 
@@ -46,6 +46,12 @@ const MOON = 2.6;
 const FILL = 0.35;
 const SKY = 0.3;
 
+/** The longest step of time that one frame may take, in seconds: a frame that comes late must not make the scene leap. */
+const MAX_STEP = 0.05;
+/** How fast the camera follows the pointer and the breath, and how fast it follows the moves within a chapter. */
+const DRIFT = 3;
+const DOLLY = 10;
+
 const pose = (): Pose => ({ at: new THREE.Vector3(), look: new THREE.Vector3(), fov: FOV });
 
 /** The side-on pose of a shot. */
@@ -81,6 +87,7 @@ export function Director({
   const behind = useRef(false);
   const lastPointer = useMemo(() => new THREE.Vector2(), []);
   const started = useRef(false);
+  const speed = useRef(0);
   const drawn = useRef<{ width: number; height: number } | null>(null);
   const drift = useRef({ px: 0, py: 0, sway: 0 });
 
@@ -97,8 +104,9 @@ export function Director({
   }, [shadowMap]);
 
   useFrame((state, delta) => {
-    if (animate) clock.current += delta;
-    if (animate) pointer.idle = lastPointer.equals(state.pointer) ? pointer.idle + delta : 0;
+    const dt = Math.min(delta, MAX_STEP);
+    if (animate) clock.current += dt;
+    if (animate) pointer.idle = lastPointer.equals(state.pointer) ? pointer.idle + dt : 0;
     lastPointer.copy(state.pointer);
     const target = chapterPosition(story.progress);
     // A new size of the frame moves the camera and the ghosts, and a scene drawn on demand must catch up with it.
@@ -108,17 +116,32 @@ export function Director({
     // drop the rest would be a cut.
     if (animate) behind.current = true;
     else if (still) behind.current = false;
+    // Off screen the scene stood still while the reader went on: it comes back in its place, not on the way to it.
+    if (story.cut) {
+      chapter.current = target;
+      started.current = false;
+      story.cut = false;
+    }
     const moves = animate || behind.current;
     if (moves && !animate) state.invalidate();
-    const dt = animate ? delta : Math.min(delta, 0.05);
     riding.current = !still && wantsRide(chapter.current, target, riding.current);
     const wants = riding.current ? 1 : 0;
     // On the way the choice changes slowly, so the camera goes over from one path to the other without a cut.
     rides.current = moves && ridePosition(chapter.current) !== null ? THREE.MathUtils.clamp(wants, rides.current - dt, rides.current + dt) : wants;
-    if (moves) {
-      const pace = (ridePace(chapter.current) + (1 - rides.current) * 20) * dt;
-      chapter.current += THREE.MathUtils.clamp(THREE.MathUtils.damp(chapter.current, target, 4, dt) - chapter.current, -pace, pace);
-    } else chapter.current = target;
+    // Under reduced motion a frame is drawn only on scroll, so the scene goes straight to its place instead of easing
+    // there over frames that never come.
+    // The first frame does the same, so a page that opens in mid-story or on a tall screen does not fly in from
+    // the grave.
+    const settle = moves && started.current;
+    started.current = true;
+    const motion = { at: chapter.current, speed: speed.current };
+    if (settle) follow(motion, target, rides.current, dt);
+    else Object.assign(motion, { at: target, speed: 0 });
+    chapter.current = motion.at;
+    speed.current = motion.speed;
+    // The page's words go with this frame, as the captions in the scene do.
+    story.shown = chapter.current;
+    story.onFrame?.(story.shown);
 
     // The censor's red holds from the wall to the tap; the front of the signal then runs over it.
     const c = chapter.current;
@@ -148,27 +171,26 @@ export function Director({
       const on = ridePose(q, before, after, aspect, poses.ride);
       blendPose(now, on, onRide);
     }
-    // While the camera rides it is on its path to the point: a camera that lags behind it cuts through the glass.
+    // On the ride the pointer does not move the camera: away from its path it cuts through the glass.
     const hold = onRide * rideHold(c);
     ride.on = hold;
     // The pointer moves the camera a little, and a slow breath keeps the frame alive while the reader stops
     // scrolling. A paused scene keeps the last of both, so the camera does not jump; reduced motion has neither.
-    if (animate) drift.current = { px: state.pointer.x * 0.5, py: state.pointer.y * 0.25, sway: Math.sin(clock.current * 0.25) * 0.15 };
+    // They have a slow ease of their own; the way along the story has only that of `follow`.
+    if (animate) {
+      const d = drift.current;
+      const ease = (from: number, to: number) => THREE.MathUtils.damp(from, to * opening.drift, DRIFT, dt);
+      d.px = ease(d.px, state.pointer.x * 0.5);
+      d.py = ease(d.py, state.pointer.y * 0.25);
+      d.sway = ease(d.sway, Math.sin(clock.current * 0.25) * 0.15);
+    }
     const free = 1 - hold;
-    const loose = free * opening.drift;
-    const [px, py, sway] = [drift.current.px * loose, drift.current.py * loose, drift.current.sway * loose];
-    // Under reduced motion a frame is drawn only on scroll, so the camera goes straight to its place instead of
-    // easing there over frames that never come.
-    // The first frame does the same, so a page that opens in mid-story or on a tall screen does not fly in from
-    // the grave.
-    const settle = moves && started.current;
-    started.current = true;
-    const ease = (from: number, to: number) => (settle && free > 0.02 ? THREE.MathUtils.damp(from, to, 3 / free ** 2, dt) : to);
+    const [px, py, sway] = [drift.current.px * free, drift.current.py * free, drift.current.sway * free];
     // The still picture of a chapter keeps to one place, so the camera does not follow the action there. No chapter
-    // travels during the ride (see `travelAt`).
+    // travels during the ride (see `travelAt`). The action moves on in short hops, so the camera eases after them.
     const travel = still ? 0 : travelAt(c, aspect);
-    dolly.x = ease(dolly.x, travel);
-    now.at.x += travel;
+    dolly.x = settle ? THREE.MathUtils.damp(dolly.x, travel, DOLLY, dt) : travel;
+    now.at.x += dolly.x;
     now.look.x += dolly.x;
     const to = now.at;
     const back = arc.finale;
@@ -186,13 +208,10 @@ export function Director({
     }
     // The pointer and the breath move the camera across its view: along x from the side, along z from the end.
     const across = px + sway;
-    cam.position.x = ease(cam.position.x, to.x + across * (1 - back));
-    cam.position.y = ease(cam.position.y, to.y + py);
-    cam.position.z = ease(cam.position.z, to.z - across * back);
-    // The camera eases more slowly than the story, so a paused scene has caught up only when the camera is there too.
-    if (!animate && Math.abs(target - c) < 0.002 && Math.abs(dolly.x - travel) < 0.01 && Math.hypot(cam.position.x - to.x - across * (1 - back), cam.position.y - to.y - py, cam.position.z - to.z + across * back) < 0.01)
-      behind.current = false;
-    // On the ride the look point is near, so what is left of the lag must move it too, or it would swing the view.
+    cam.position.set(to.x + across * (1 - back), to.y + py, to.z - across * back);
+    // The camera eases after the hops of a chapter, so a paused scene has caught up only when that is done too.
+    if (!animate && c === target && Math.abs(dolly.x - travel) < 0.01) behind.current = false;
+    // On the ride the look point is near, so what the pointer still moves must move it too, or it would swing the view.
     const look = poses.aim.copy(cam.position).sub(to).multiplyScalar(hold).add(now.look);
     look.x -= px * 0.4 * (1 - back);
     cam.lookAt(look);
