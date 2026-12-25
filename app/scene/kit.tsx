@@ -126,27 +126,45 @@ export function noiseTexture(size = 256, cells = 24, seed = 1, contrast = 0.35):
   const g = canvas.getContext("2d")!;
   const img = g.createImageData(size, size);
   const octaves = [cells, cells * 2, cells * 4, cells * 8];
-  const lattice = (o: number, i: number, j: number) => hash(seed * 977 + o * 131 + (i % octaves[o]!) * 57.3 + (j % octaves[o]!) * 311.7);
-  for (let y = 0; y < size; y++) {
+  const data = img.data;
+  // The lattice repeats after `n` cells, so its values are made once, not for every pixel.
+  const layers = octaves.map((n, o) => {
+    const lattice = new Float64Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) lattice[j * n + i] = hash(seed * 977 + o * 131 + i * 57.3 + j * 311.7);
+    const cell = new Uint16Array(size);
+    const share = new Float64Array(size);
     for (let x = 0; x < size; x++) {
-      let v = 0;
-      let amp = 0.5;
-      octaves.forEach((n, o) => {
-        const fx = (x / size) * n;
-        const fy = (y / size) * n;
-        const i = Math.floor(fx);
-        const j = Math.floor(fy);
-        const u = smoothstep(0, 1, fx - i);
-        const w = smoothstep(0, 1, fy - j);
-        const a = lattice(o, i, j) + (lattice(o, i + 1, j) - lattice(o, i, j)) * u;
-        const b = lattice(o, i, j + 1) + (lattice(o, i + 1, j + 1) - lattice(o, i, j + 1)) * u;
-        v += (a + (b - a) * w) * amp;
-        amp /= 2;
-      });
-      const c = Math.round(255 * (1 - contrast + contrast * v * 1.07));
+      const f = (x / size) * n;
+      cell[x] = Math.floor(f);
+      share[x] = smoothstep(0, 1, f - cell[x]!);
+    }
+    /** One line of the lattice, drawn out to the width of the canvas. */
+    const line = (j: number, out: Float64Array) => {
+      const row = (j % n) * n;
+      for (let x = 0; x < size; x++) {
+        const from = lattice[row + cell[x]!]!;
+        out[x] = from + (lattice[row + ((cell[x]! + 1) % n)]! - from) * share[x]!;
+      }
+    };
+    return { cell, share, line, above: new Float64Array(size), below: new Float64Array(size), amp: 0.5 / 2 ** o };
+  });
+  const sum = new Float64Array(size);
+  for (let y = 0; y < size; y++) {
+    sum.fill(0);
+    for (const { cell, share, line, above, below, amp } of layers) {
+      // The canvas and its lattice are square, so a row has the same cell and share as the column of the same number.
+      const j = cell[y]!;
+      if (y === 0 || cell[y - 1] !== j) {
+        line(j, above);
+        line(j + 1, below);
+      }
+      const w = share[y]!;
+      for (let x = 0; x < size; x++) sum[x] = sum[x]! + (above[x]! + (below[x]! - above[x]!) * w) * amp;
+    }
+    for (let x = 0; x < size; x++) {
       const k = (y * size + x) * 4;
-      img.data[k] = img.data[k + 1] = img.data[k + 2] = c;
-      img.data[k + 3] = 255;
+      data[k] = data[k + 1] = data[k + 2] = Math.round(255 * (1 - contrast + contrast * sum[x]! * 1.07));
+      data[k + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);

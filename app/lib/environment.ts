@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 const noop = () => () => {};
 
-let webgl2: boolean | undefined;
+// The inline script in the head may have asked already (`scene-hint.ts`).
+let webgl2: boolean | undefined = typeof window === "undefined" ? undefined : window.__webgl2;
 function supportsWebGL2(): boolean {
   if (webgl2 === undefined) {
     try {

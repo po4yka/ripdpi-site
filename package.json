@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/release.ts && react-router dev",
-    "build": "node scripts/release.ts && react-router build && node scripts/csp-hashes.mjs",
+    "build": "node scripts/release.ts && react-router build && node scripts/scene-hint.mjs && node scripts/csp-hashes.mjs",
     "preview": "vite preview --outDir build/client",
     "typecheck": "react-router typegen && tsc",
     "lint": "eslint .",
