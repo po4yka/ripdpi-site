@@ -2,6 +2,9 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
+import { opening } from "~/story/opening";
+import { skipFrame } from "./QualityMonitor";
+
 /** A program of three.js, with the question that its types leave out: has the driver finished it? */
 type Program = NonNullable<THREE.WebGLInfo["programs"]>[number] & { isReady(): boolean };
 
@@ -134,6 +137,8 @@ function warmUp(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camer
     // The lens can drop a program of its own on the way, and such a one is never ready.
     building = building.filter((program) => programs().includes(program));
     if (performance.now() - since >= grace && building.every((program) => program.isReady())) {
+      // This can hold up a frame, most of all where the driver cannot say when a program is ready.
+      skipFrame();
       // The first use of a program asks the driver for its uniforms, and waits for the answers. So this uses it.
       building.forEach((program) => program.getUniforms());
       building = [];
@@ -156,7 +161,10 @@ function warmUp(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camer
   };
 }
 
-/** Starts the warm-up when the frame with the title in it is drawn, so neither that frame nor the opening waits for it. */
+/**
+ * Starts the warm-up when the opening is over, or the reader has scrolled past it. A slow device has no idle moment
+ * before that: there the warm-up would take its time from the frames of the opening, and hold the page's words back.
+ */
 export function WarmUp({ title }: { title: { current: unknown } }) {
   const stop = useRef<(() => void) | null>(null);
   useEffect(
@@ -167,7 +175,7 @@ export function WarmUp({ title }: { title: { current: unknown } }) {
     [],
   );
   useFrame(({ gl, scene, camera }) => {
-    if (title.current) stop.current ??= warmUp(gl, scene, camera);
+    if (title.current && opening.drift === 1) stop.current ??= warmUp(gl, scene, camera);
   });
   return null;
 }
