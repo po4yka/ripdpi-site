@@ -127,7 +127,8 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
   const canvas = useRef<HTMLCanvasElement>(null);
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => {
-    const seen = new IntersectionObserver(([e]) => setOnScreen(e!.isIntersecting));
+    // A busy page gets several changes in one call, and only the last one is true now.
+    const seen = new IntersectionObserver((changes) => setOnScreen(changes.at(-1)!.isIntersecting));
     seen.observe(canvas.current!);
     return () => seen.disconnect();
   }, []);
