@@ -6,7 +6,8 @@ const PORT = 8788;
 export default defineConfig({
   testDir: "tests",
   timeout: 60_000,
-  workers: 2,
+  // A software renderer takes every core for one scene. With two at a time, a scene can open too late for its limit.
+  workers: 1,
   forbidOnly: !!process.env.CI,
   use: {
     baseURL: `http://localhost:${PORT}`,
@@ -16,12 +17,6 @@ export default defineConfig({
     // Small, because a software renderer pays for each pixel.
     viewport: { width: 800, height: 520 },
   },
-  // The shader test keeps a software renderer busy for a minute or more. Beside it the scene of another test opens too
-  // late for its limit, so it runs last, alone.
-  projects: [
-    { name: "site", testIgnore: /warmup/ },
-    { name: "shaders", testMatch: /warmup/, dependencies: ["site"] },
-  ],
   webServer: {
     command: `npx wrangler dev --port ${PORT}`,
     url: `http://localhost:${PORT}/`,
