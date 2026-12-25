@@ -150,17 +150,21 @@ export function normalMap(heights: HTMLCanvasElement, strength: number): THREE.C
   canvas.height = h;
   const g = canvas.getContext("2d")!;
   const img = g.createImageData(w, h);
-  const at = (x: number, y: number) => from[(((y + h) % h) * w + ((x + w) % w)) * 4]! / 255;
+  const data = img.data;
   for (let y = 0; y < h; y++) {
+    const row = y * w;
+    const above = ((y + h - 1) % h) * w;
+    const below = ((y + 1) % h) * w;
     for (let x = 0; x < w; x++) {
-      const dx = (at(x - 1, y) - at(x + 1, y)) * strength;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-      const l = Math.hypot(dx, dy, 1);
-      const k = (y * w + x) * 4;
-      img.data[k] = 127.5 + (127.5 * dx) / l;
-      img.data[k + 1] = 127.5 + (127.5 * dy) / l;
-      img.data[k + 2] = 127.5 + 127.5 / l;
-      img.data[k + 3] = 255;
+      const dx = (from[(row + (x === 0 ? w - 1 : x - 1)) * 4]! / 255 - from[(row + (x === w - 1 ? 0 : x + 1)) * 4]! / 255) * strength;
+      const dy = (from[(below + x) * 4]! / 255 - from[(above + x) * 4]! / 255) * strength;
+      // Not Math.hypot: it is many times slower, and these numbers need no guard against overflow.
+      const l = Math.sqrt(dx * dx + dy * dy + 1);
+      const k = (row + x) * 4;
+      data[k] = 127.5 + (127.5 * dx) / l;
+      data[k + 1] = 127.5 + (127.5 * dy) / l;
+      data[k + 2] = 127.5 + 127.5 / l;
+      data[k + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
