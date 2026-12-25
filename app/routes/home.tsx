@@ -14,7 +14,7 @@ import { Mark } from "~/story/Mark";
 import type { TitlePlace } from "~/story/opening";
 import { PhoneCode, ReleaseLine } from "~/story/Release";
 import { DOWNLOAD_URL, RELEASE } from "~/story/release-data";
-import { chapterPosition, chapterShown, setStoryProgress, smoothstep } from "~/story/progress";
+import { chapterPosition, chapterShown, setStoryProgress, smoothstep, story } from "~/story/progress";
 import { useOpening } from "~/story/useOpening";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -177,33 +177,52 @@ export default function Home() {
 
   useGSAP(
     () => {
-      const sections = gsap.utils.toArray<HTMLElement>("[data-chapter]");
+      const words = gsap.utils.toArray<HTMLElement>("[data-chapter]").map((section) => ({
+        fades: [...section.querySelectorAll<HTMLElement>("[data-fade]")],
+        links: [...section.querySelectorAll<HTMLElement>("[data-interactive]")],
+      }));
       const rail = gsap.utils.toArray<HTMLElement>("[data-rail]");
       const cue = root.current?.querySelector<HTMLElement>("[data-cue]");
       const nav = root.current?.querySelector<HTMLElement>("[data-rail-nav]");
       const frames = gsap.utils.toArray<HTMLElement>("[data-frame]");
       const header = root.current?.querySelector<HTMLElement>("[data-header]");
       let current = 0;
+      // This can run for every frame, so it writes only what changed. It asks the element and not a copy of the last
+      // value, because the opening moves some of these words too.
+      const write = (el: HTMLElement, name: "opacity" | "transform" | "visibility", value: string) => {
+        if (el.style[name] !== value) el.style[name] = value;
+      };
       // Every chapter's words fade by the same timing as its 3D caption, from the same story position.
+      const showWords = (c: number) => {
+        words.forEach(({ fades, links }, i) => {
+          const a = Number(chapterShown(i, c).toFixed(3));
+          const y = Math.round((1 - a) * (c < i ? 160 : -160)) / 10;
+          fades.forEach((el) => {
+            write(el, "opacity", String(a));
+            write(el, "transform", reduced ? "" : `translateY(${y}px)`);
+          });
+          links.forEach((el) => write(el, "visibility", a > 0.5 ? "visible" : "hidden"));
+        });
+        // One download is the main one at a time: the header's stays quiet while the first screen shows its own.
+        const quiet = String(chapterShown(0, c) > 0.5);
+        if (header && header.dataset.quiet !== quiet) header.dataset.quiet = quiet;
+      };
+      // The scene runs a little behind the scroll. While it is on screen it leads the words, so both change together.
+      // With no scene, under reduced motion and once the scene is off screen, the words follow the scroll itself.
+      const led = inScene && !reduced;
+      let away = false;
+      if (led) story.onFrame = (c) => void (away || showWords(c));
       const apply = (progress: number) => {
         setStoryProgress(progress);
         const c = chapterPosition(progress);
-        sections.forEach((section, i) => {
-          const a = chapterShown(i, c);
-          section.querySelectorAll<HTMLElement>("[data-fade]").forEach((el) => {
-            el.style.opacity = String(a);
-            el.style.transform = reduced ? "" : `translateY(${((1 - a) * (c < i ? 16 : -16)).toFixed(1)}px)`;
-          });
-          section.querySelectorAll<HTMLElement>("[data-interactive]").forEach((el) => {
-            el.style.visibility = a > 0.5 ? "visible" : "hidden";
-          });
-        });
+        if (!led || away) showWords(c);
         // A chapter is the current one from the moment its words come in.
         current = Math.min(CHAPTERS.length - 1, Math.floor(c + 0.12));
-        rail.forEach((a, i) => a.setAttribute("aria-current", String(i === current)));
-        if (cue) cue.style.opacity = String(1 - smoothstep(0, 0.02, progress));
-        // One download is the main one at a time: the header's stays quiet while the first screen shows its own.
-        if (header) header.dataset.quiet = String(chapterShown(0, c) > 0.5);
+        rail.forEach((a, i) => {
+          const is = String(i === current);
+          if (a.getAttribute("aria-current") !== is) a.setAttribute("aria-current", is);
+        });
+        if (cue) write(cue, "opacity", String(1 - smoothstep(0, 0.02, progress)));
       };
       const trigger = ScrollTrigger.create({
         trigger: storyEl.current,
@@ -212,13 +231,23 @@ export default function Home() {
         onUpdate: (self) => apply(self.progress),
       });
       apply(trigger.progress);
+      if (led) showWords(story.shown);
 
+      // Off screen the scene draws no frames, so it may stop on the way: the words go on without it, and it goes
+      // straight to its place before it comes back.
+      const leave = (gone: boolean) => {
+        if (gone === away) return;
+        away = gone;
+        story.cut = true;
+        if (gone) showWords(chapterPosition(story.progress));
+      };
       // When the story ends, the scene scrolls away. The fixed words go up with it, and the rail goes out.
-      ScrollTrigger.create({
+      const end = ScrollTrigger.create({
         trigger: "[data-details]",
         start: "top bottom",
         end: "top top",
         onUpdate: (self) => {
+          leave(self.progress === 1);
           frames.forEach((f) => (f.style.translate = `0 ${(-self.progress * window.innerHeight).toFixed(1)}px`));
           // Over the plain page the header stands on the night, so the text passes under it, not through it.
           if (header) header.dataset.solid = String(self.progress > 0.92);
@@ -227,6 +256,8 @@ export default function Home() {
           nav.style.visibility = self.progress < 0.3 ? "visible" : "hidden";
         },
       });
+
+      leave(end.progress === 1);
 
       // The reader's scroll draws the cable of the graveyard's gate, from the story into the plain page.
       const cable = root.current!.querySelector<SVGPathElement>("[data-cable]");
@@ -304,6 +335,7 @@ export default function Home() {
       window.addEventListener("pointerdown", dropGoal);
       window.addEventListener("resize", dropGoal);
       return () => {
+        story.onFrame = undefined;
         rail.forEach((a) => a.removeEventListener("click", onRail));
         links.forEach((a) => a.removeEventListener("click", onLink));
         window.removeEventListener("keydown", onKey);

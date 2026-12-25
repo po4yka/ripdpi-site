@@ -9,6 +9,12 @@ export const story = {
   progress: 0,
   /** Set by the scene when it renders on demand (reduced motion), so scrolling can request a frame. */
   invalidate: undefined as (() => void) | undefined,
+  /** The smoothed position that the scene shows, in chapter units. It runs a little behind `progress`. */
+  shown: 0,
+  /** Set by the page while its words go with the scene: the scene calls it for every frame with `shown`. */
+  onFrame: undefined as ((c: number) => void) | undefined,
+  /** Set by the page when the scene leaves the screen or comes back to it: the next frame goes straight to its place. */
+  cut: false,
 };
 
 export function setStoryProgress(value: number): void {
