@@ -28,7 +28,7 @@ test("the scene keeps its buffers in order when it steps down in quality", async
   });
   await page.goto("/");
   await expect(page.locator("h1.sr-only")).toBeAttached({ timeout: 60_000 });
-  // The last level draws at 1.25 pixels for each CSS pixel; the ones above it draw at 1.5.
+  // The last level draws at 1.25 pixels for each CSS pixel; the ones above it draw at 1.3.
   await expect.poll(() => page.locator("canvas").evaluate((c: HTMLCanvasElement) => c.width), { timeout: 60_000 }).toBe(WIDTH * 1.25);
   // Buffers that do not match give an error for each frame, and the picture stands still.
   await page.waitForTimeout(1000);
