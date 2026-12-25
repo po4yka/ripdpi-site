@@ -72,7 +72,6 @@ export function openFace(material: THREE.MeshStandardMaterial, bore: Bore, palet
 export function BoreInside({ tube, bore }: { tube: THREE.BufferGeometry; bore: Bore }) {
   const palette = usePalette();
   const group = useRef<THREE.Group>(null!);
-  const warm = useRef(0);
   const rings = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -164,8 +163,7 @@ export function BoreInside({ tube, bore }: { tube: THREE.BufferGeometry; bore: B
   useEffect(() => () => (rings.dispose(), inside.dispose(), slice.dispose()), [rings, inside, slice]);
 
   useFrame(() => {
-    // Drawn, unseen, in the first frames: its shaders compile while the page loads and not on the way into the tunnel.
-    group.current.visible = ride.on > 0 || warm.current++ < 2;
+    group.current.visible = ride.on > 0;
     rings.uniforms.uOn!.value = ride.on;
     // Along the tunnel, so the wall stays shut while the camera is still out at the side.
     const [way, out] = [(HOLES[0]!.u - ride.u) * TUNNEL_LENGTH, (HOLES[1]!.u - ride.u) * TUNNEL_LENGTH];
