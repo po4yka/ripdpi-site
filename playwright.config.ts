@@ -6,7 +6,8 @@ const PORT = 8788;
 export default defineConfig({
   testDir: "tests",
   timeout: 60_000,
-  workers: 2,
+  // A software renderer takes every core for one scene. With two at a time, a scene can open too late for its limit.
+  workers: 1,
   forbidOnly: !!process.env.CI,
   use: {
     baseURL: `http://localhost:${PORT}`,

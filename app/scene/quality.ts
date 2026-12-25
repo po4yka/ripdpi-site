@@ -75,6 +75,11 @@ export function createPaceWatch() {
     part = [];
   };
 
+  /** Leaves out the frame that comes next: work that is not the scene's own held it up. */
+  const skip = () => {
+    last = undefined;
+  };
+
   const frame = (now: number): boolean => {
     const ms = last === undefined ? 0 : now - last;
     last = now;
@@ -97,5 +102,5 @@ export function createPaceWatch() {
     return true;
   };
 
-  return { frame, rest };
+  return { frame, rest, skip };
 }

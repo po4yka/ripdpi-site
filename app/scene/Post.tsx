@@ -19,6 +19,9 @@ import type { Quality } from "./quality";
 /** How many frames the scene draws before it makes anything ready for the next level: its start has enough to do. */
 const WARM_AFTER = 90;
 
+/** The time for each material that is drawn ahead (see `Rehearsal`), in milliseconds: at 60 Hz, one in every third frame. */
+const REHEARSE_MS = 50;
+
 /** The layer of the object that is drawn ahead (see `Rehearsal`). No other object uses it. */
 const LAYER = 31;
 
@@ -149,15 +152,18 @@ function hasShader(gl: WebGLRenderer, mesh: Mesh): boolean {
 }
 
 /**
- * Draws the materials that the scene has shown into a tiny buffer without samples, one in every third frame. The driver
+ * Draws the materials that the scene has shown into a tiny buffer without samples, a few at a time. The driver
  * builds each material again for a buffer with another number of samples, and all of them at once are half a second of
  * freeze. Those that are out of sight now count too: they would stop the scroll later.
+ *
+ * The time sets the pace, not the frames. A renderer of two frames per second needs the lower level most, and at one
+ * material for some frames it would wait a minute for it.
  */
 class Rehearsal {
   private readonly target: WebGLRenderTarget;
   private readonly queue: Object3D[] = [];
   private readonly lights: Object3D[] = [];
-  private frames = 0;
+  private last = performance.now() - REHEARSE_MS;
 
   constructor(composer: EffectComposerImpl, scene: Scene) {
     // The same formats as the real buffer, or the work is for nothing.
@@ -178,9 +184,16 @@ class Rehearsal {
     });
   }
 
-  /** Draws the next material. True when all are done. */
+  /** Draws the materials that are due. True when all are done. */
   step(gl: WebGLRenderer, scene: Scene, camera: Camera): boolean {
-    if (this.frames++ % 3 !== 0) return false;
+    const due = Math.floor((performance.now() - this.last) / REHEARSE_MS);
+    if (due > 0) this.last = performance.now();
+    for (let i = 0; i < due; i++) if (this.drawNext(gl, scene, camera)) return true;
+    return false;
+  }
+
+  /** Draws the next material. True when there is none. */
+  private drawNext(gl: WebGLRenderer, scene: Scene, camera: Camera): boolean {
     // A material that was never drawn has no shader yet, and gets its first one for the buffer of its day.
     let next = this.queue.pop();
     while (next && !hasShader(gl, next as Mesh)) next = this.queue.pop();

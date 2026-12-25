@@ -73,6 +73,25 @@ test("long frames among good ones are not a slow scene", () => {
   expect(run(settled(), hitches(), 30)).toEqual([]);
 });
 
+test("frames that other work holds up do not count, and the scene is still judged by the rest", () => {
+  // As a warm-up in a browser that cannot say when a shader is ready: a stall about every 150 ms.
+  const warming = (cost: number, skips: boolean) => {
+    const watch = settled();
+    const frames = onScreen(60, cost);
+    let steps = 0;
+    for (let i = 1; i <= 300; i++) {
+      const stalls = i % 8 === 0;
+      if (stalls && skips) watch.skip();
+      clock += frames.next().value! + (stalls ? 50 : 0);
+      if (watch.frame(clock)) steps++;
+    }
+    return steps;
+  };
+  expect(warming(1000 / 60, false)).toBeGreaterThan(0);
+  expect(warming(1000 / 60, true)).toBe(0);
+  expect(warming(1000 / 40, true)).toBeGreaterThan(0);
+});
+
 test("a gap starts the judgement again", () => {
   const watch = settled();
   // Slow for a second each time: not long enough on its own, too long when added up.
