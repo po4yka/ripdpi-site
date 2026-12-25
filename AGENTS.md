@@ -41,6 +41,7 @@ For a new shader effect, copy the WebGL2 source of one component from https://gi
 - At the end of the `connect` chapter the camera rides the tunnel through the wall (`app/scene/ride.ts`, and `app/scene/Bore.tsx` for what only the ride sees). The path is a function of the story position. Reduced motion, and a jump over chapters, keep the side-on camera. Props near the tunnel must also look correct from the inside.
 - Captions stand in the 3D landscape behind the props (`app/scene/Captions.tsx`), framed by the per-chapter shots in `app/scene/shots.ts`. The HTML headings stay for screen readers, search and the no-WebGL page.
 - Every animation must stop under `prefers-reduced-motion: reduce`, and the page must work with no WebGL and no JavaScript. The pause button stops all motion that starts by itself, so add a new looping tween to `loops` in `app/routes/home.tsx`, and use the `animate` value in the scene. A visitor who saves data gets the line drawings, not the scene. Use the hooks in `app/lib/environment.ts`; their prerender values are the safe ones (no WebGL, reduced motion).
+- `app/scene/warmup.ts` builds the shader programs of the whole scene in idle moments after the first frame, so that the first scroll links none (`tests/warmup.spec.ts`). A material that changes `transparent` while it runs needs `userData.fades`. An instanced mesh with colours needs its first colour when it mounts.
 - Scene colours come from the CSS tokens through `resolveCssColor`, not from hex values in TypeScript.
 
 ## Content rules

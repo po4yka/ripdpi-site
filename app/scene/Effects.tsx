@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { hash } from "./kit";
@@ -59,6 +59,8 @@ export function Bursts() {
   const mesh = useRef<THREE.InstancedMesh>(null!);
   const m = useMemo(() => new THREE.Matrix4(), []);
   const animate = useThree((s) => s.frameloop === "always");
+  // A mesh with colours has another shader than one without, and the first bits must not wait for it.
+  useLayoutEffect(() => void mesh.current.setColorAt(0, bits[0]!.color), []);
   useEffect(() => {
     running = animate;
     return () => void (running = false);

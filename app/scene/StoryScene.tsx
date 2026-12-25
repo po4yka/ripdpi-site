@@ -25,6 +25,7 @@ import {
   TroubleStation,
   WallStation,
 } from "./Stations";
+import { WarmUp } from "./warmup";
 
 /** The scene time of the still picture under reduced motion. */
 const STILL = 2.9;
@@ -183,6 +184,7 @@ export default function StoryScene({ animate, still, onReady, onLost }: StorySce
               <BarrierStation />
               <RelayStation />
               <NightStation />
+              <WarmUp title={title} />
               <Post level={level} quality={quality} focus={focus} />
             </ClockContext.Provider>
           </ChapterContext.Provider>
