@@ -4,6 +4,7 @@ import { useEffect, useRef, type RefObject } from "react";
 
 import { firstOutlines, type Outline, type Point } from "~/scene/outline";
 import { DARK, LIT, opening, titleMatrix, titleTransform, type TitlePlace } from "./opening";
+import { pathPoints } from "./path-points";
 import { chapterPosition, story } from "./progress";
 
 /** The box of the mark in its own units (`Mark.tsx`): the middle, the top and the foot of its stone. */
@@ -53,13 +54,7 @@ function walk({ points, corners }: Outline): Point[] {
 function markOutlines(drawn: string[]): Point[][] {
   const [stone, ghost, ...eyes] = drawn.flatMap((d) => d.split(/(?<=Z)(?=M)/));
   return [stone!, ghost!, ...eyes].map((d, i) => {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    const length = path.getTotalLength();
-    const points = Array.from({ length: 400 }, (_, k): Point => {
-      const p = path.getPointAtLength((length * k) / 400);
-      return [p.x, p.y];
-    });
+    const points = pathPoints(d, 400);
     // The hole for the ghost runs the other way round.
     return walk({ points: i === 1 ? points.reverse() : points, corners: CORNERS[i]! });
   });
