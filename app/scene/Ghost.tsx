@@ -253,6 +253,11 @@ export function Ghost({
             emissive={palette.sheet}
             emissiveIntensity={SHINE}
             roughness={0.85}
+            // The beam may come over a scanned ghost in any frame, so it is see-through from the start, and still casts.
+            transparent={scanned}
+            userData-casts={scanned}
+            // It turns see-through and back, which takes two programs (see warmup.ts).
+            userData-fades={!scanned}
             onBeforeCompile={compile}
             // Every ghost compiles to the same program, and every scanned one to a second.
             customProgramCacheKey={scanned ? scannedKey : ghostKey}

@@ -5,6 +5,7 @@ import geistMonoLatin from "@fontsource-variable/geist-mono/files/geist-mono-lat
 
 import type { Route } from "./+types/root";
 import "./app.css";
+import { SCENE_HINT } from "./scene-hint";
 
 export const links: Route.LinksFunction = () => [
   { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
@@ -23,6 +24,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="dark" />
         <meta name="theme-color" content="#131314" />
+        {/* Before the stylesheet: a script after it waits for it. The build changes the text, so it differs from the client's. */}
+        <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: SCENE_HINT }} />
         <Meta />
         <Links />
       </head>
