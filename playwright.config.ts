@@ -16,6 +16,12 @@ export default defineConfig({
     // Small, because a software renderer pays for each pixel.
     viewport: { width: 800, height: 520 },
   },
+  // The shader test keeps a software renderer busy for a minute or more. Beside it the scene of another test opens too
+  // late for its limit, so it runs last, alone.
+  projects: [
+    { name: "site", testIgnore: /warmup/ },
+    { name: "shaders", testMatch: /warmup/, dependencies: ["site"] },
+  ],
   webServer: {
     command: `npx wrangler dev --port ${PORT}`,
     url: `http://localhost:${PORT}/`,
