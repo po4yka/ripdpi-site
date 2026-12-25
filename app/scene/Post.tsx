@@ -1,11 +1,26 @@
 import { Bloom, DepthOfField, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, ToneMappingMode, type BloomEffect, type DepthOfFieldEffect } from "postprocessing";
-import { useCallback, type RefObject } from "react";
-import type { ShaderMaterial } from "three";
+import { useFrame } from "@react-three/fiber";
+import {
+  BlendFunction,
+  DepthOfFieldEffect,
+  EffectPass,
+  ToneMappingMode,
+  type BloomEffect,
+  type Effect,
+  type EffectComposer as EffectComposerImpl,
+} from "postprocessing";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { Camera, Light, Material, Mesh, Object3D, Scene, ShaderMaterial, Texture, WebGLRenderer, WebGLRenderTarget } from "three";
 
 import { FOCUS_RANGE } from "./Director";
 import { BLOOM_FROM } from "./kit";
 import type { Quality } from "./quality";
+
+/** How many frames the scene draws before it makes anything ready for the next level: its start has enough to do. */
+const WARM_AFTER = 90;
+
+/** The layer of the object that is drawn ahead (see `Rehearsal`). No other object uses it. */
+const LAYER = 31;
 
 /**
  * Makes the bloom judge a colour by its strongest channel. Its own measure is the luminance, in which a pure red is
@@ -53,8 +68,161 @@ function thinBokeh(effect: DepthOfFieldEffect): void {
   }
 }
 
+/** The parts of the composer and of a pass that the library keeps out of its public types. */
+type Internals = EffectComposerImpl & { depthRenderTarget: WebGLRenderTarget | null };
+type PassInternals = { scene: Scene; camera: Camera; effects: Effect[]; setEffects: (effects: Effect[]) => void };
+const inside = (pass: EffectPass) => pass as unknown as PassInternals;
+
+/** Frees what a pass holds, but not its effects: the two last passes share them. */
+function disposePass(pass: EffectPass): void {
+  inside(pass).setEffects([]);
+  pass.dispose();
+}
+
+/**
+ * Takes one composer down the quality levels. A new composer for each level froze the page: it made every buffer and
+ * shader again in the frame that needed them. Here the last pass without the depth of field is there from the start,
+ * its shader is compiled while the scene runs, and a step only goes from the one pass to the other.
+ */
+class Steps {
+  private readonly full: EffectPass;
+  private readonly plain: EffectPass;
+  private readonly depthOfField: Effect;
+  private compiled: "no" | "running" | "yes" = "no";
+
+  constructor(readonly composer: EffectComposerImpl, camera: Camera) {
+    this.full = composer.passes[1] as EffectPass;
+    const { effects } = inside(this.full);
+    this.depthOfField = effects.find((e) => e instanceof DepthOfFieldEffect)!;
+    this.plain = new EffectPass(camera, ...effects.filter((e) => e !== this.depthOfField));
+    // Both passes draw to the screen, and only one of them is on.
+    composer.autoRenderToScreen = false;
+    this.plain.renderToScreen = true;
+    this.plain.enabled = false;
+    composer.addPass(this.plain);
+  }
+
+  /** Compiles the shader of the pass that waits, while the other one draws. */
+  warm(gl: WebGLRenderer): void {
+    if (this.compiled !== "no") return;
+    this.compiled = "running";
+    const { scene, camera } = inside(this.plain);
+    void gl.compileAsync(scene, camera).then(() => (this.compiled = "yes"));
+  }
+
+  /** Drops the depth of field. False while the shader is not ready: the present pass then draws on. */
+  drop(): boolean {
+    if (this.plain.enabled) return true;
+    if (this.compiled !== "yes") return false;
+    this.full.enabled = false;
+    this.plain.enabled = true;
+    disposePass(this.full);
+    this.depthOfField.dispose();
+    // The depth is not read any more, so it is not copied. The buffer keeps its depth texture: one that loses it also
+    // loses the depth format that agrees with its samples, and WebGL then refuses every frame.
+    const composer = this.composer as Internals;
+    composer.passes[0]!.needsDepthBlit = false;
+    composer.inputBuffer.resolveDepthBuffer = false;
+    this.plain.setDepthTexture(null as unknown as Texture);
+    composer.depthRenderTarget?.depthTexture?.dispose();
+    composer.depthRenderTarget?.dispose();
+    composer.depthRenderTarget = null;
+    return true;
+  }
+
+  dispose(): void {
+    disposePass(this.plain);
+  }
+}
+
+/** Whether an object and all that it stands in are visible. */
+function isShown(object: Object3D): boolean {
+  for (let o: Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
+/** Whether the shaders of an object are made and linked. three.js knows, but keeps it out of its types. */
+function hasShader(gl: WebGLRenderer, mesh: Mesh): boolean {
+  type Properties = { get: (material: Material) => { currentProgram?: { isReady: () => boolean } } };
+  const { properties } = gl as unknown as { properties: Properties };
+  return [mesh.material].flat().every((m) => properties.get(m).currentProgram?.isReady());
+}
+
+/**
+ * Draws the materials that the scene has shown into a tiny buffer without samples, one in every third frame. The driver
+ * builds each material again for a buffer with another number of samples, and all of them at once are half a second of
+ * freeze. Those that are out of sight now count too: they would stop the scroll later.
+ */
+class Rehearsal {
+  private readonly target: WebGLRenderTarget;
+  private readonly queue: Object3D[] = [];
+  private readonly lights: Object3D[] = [];
+  private frames = 0;
+
+  constructor(composer: EffectComposerImpl, scene: Scene) {
+    // The same formats as the real buffer, or the work is for nothing.
+    this.target = composer.inputBuffer.clone();
+    this.target.samples = 0;
+    this.target.setSize(8, 8);
+    const seen = new Set<string>();
+    scene.traverse((o) => {
+      if ((o as Light).isLight) this.lights.push(o);
+      const { material, geometry } = o as Mesh;
+      if (!material || !geometry) return;
+      // Objects that share a material can still have a shader each.
+      const variant = [o.type, o.receiveShadow, "isInstancedMesh" in o, ...Object.keys(geometry.attributes)];
+      const key = [...[material].flat().map((m) => m.uuid), ...variant].join();
+      if (seen.has(key)) return;
+      seen.add(key);
+      this.queue.push(o);
+    });
+  }
+
+  /** Draws the next material. True when all are done. */
+  step(gl: WebGLRenderer, scene: Scene, camera: Camera): boolean {
+    if (this.frames++ % 3 !== 0) return false;
+    // A material that was never drawn has no shader yet, and gets its first one for the buffer of its day.
+    let next = this.queue.pop();
+    while (next && !hasShader(gl, next as Mesh)) next = this.queue.pop();
+    if (!next) {
+      this.dispose();
+      return true;
+    }
+    const restore: (() => void)[] = [];
+    const lend = <T extends object, K extends keyof T>(on: T, key: K, value: T[K]) => {
+      const old = on[key];
+      on[key] = value;
+      restore.push(() => (on[key] = old));
+    };
+    // The camera sees only this object, and the lights that are on now: another number of lights makes other shaders.
+    const lit = this.lights.filter((light) => light.layers.test(camera.layers) && isShown(light));
+    for (const o of [next, ...lit]) lend(o.layers, "mask", o.layers.mask | (1 << LAYER));
+    lend(camera.layers, "mask", 1 << LAYER);
+    lend(next, "frustumCulled", false);
+    for (let o: Object3D | null = next; o; o = o.parent) lend(o, "visible", true);
+    lend(scene, "matrixWorldAutoUpdate", false);
+    lend(gl.shadowMap, "autoUpdate", false);
+    gl.setRenderTarget(this.target);
+    gl.render(scene, camera);
+    gl.setRenderTarget(null);
+    for (const undo of restore.reverse()) undo();
+    return false;
+  }
+
+  dispose(): void {
+    this.queue.length = 0;
+    this.target.dispose();
+  }
+}
+
 /** The lens of the scene: focus, bloom, tone, vignette and grain. */
-export function Post({ level, quality, focus }: { level: number; quality: Quality; focus: RefObject<DepthOfFieldEffect | null> }) {
+export function Post({ quality, focus }: { level: number; quality: Quality; focus: RefObject<DepthOfFieldEffect | null> }) {
+  // The composer and its effects are those of the first level: see `Steps`.
+  const [first] = useState(quality);
+  const composer = useRef<EffectComposerImpl>(null);
+  const steps = useRef<Steps | null>(null);
+  const frames = useRef(0);
+  const rehearsal = useRef<Rehearsal | null>(null);
   const lens = useCallback(
     (effect: DepthOfFieldEffect | null) => {
       if (effect) thinBokeh(effect);
@@ -62,11 +230,39 @@ export function Post({ level, quality, focus }: { level: number; quality: Qualit
     },
     [focus],
   );
+  useEffect(
+    () => () => {
+      steps.current?.dispose();
+      steps.current = null;
+      rehearsal.current?.dispose();
+      rehearsal.current = null;
+    },
+    [],
+  );
+
+  // Before the composer draws, which has a later turn in the frame.
+  useFrame(({ gl, scene, camera }) => {
+    const now = composer.current;
+    if (!now || now.passes.length < 2) return;
+    const settled = frames.current++ > WARM_AFTER;
+    if (first.depthOfField) {
+      if (steps.current?.composer !== now) {
+        steps.current?.dispose();
+        steps.current = new Steps(now, camera);
+      }
+      if (settled || !quality.depthOfField) steps.current.warm(gl);
+      if (quality.depthOfField || !steps.current.drop()) return;
+      focus.current = null;
+    }
+    if (quality.samples > 0 || now.multisampling === 0) return;
+    // Until the materials are ready the scene keeps its samples.
+    rehearsal.current ??= new Rehearsal(now, scene);
+    if (rehearsal.current.step(gl, scene, camera)) now.multisampling = 0;
+  });
+
   return (
-    // A new composer for each level: one that loses its depth of field keeps a multisampled buffer whose depth format no
-    // longer agrees with the rest, and WebGL then refuses every frame.
-    <EffectComposer key={level} multisampling={quality.samples}>
-      {quality.depthOfField ? (
+    <EffectComposer ref={composer} multisampling={first.samples}>
+      {first.depthOfField ? (
         <DepthOfField ref={lens} target={[0, 0, 0]} worldFocusRange={FOCUS_RANGE} bokehScale={1.6} />
       ) : (
         <></>
