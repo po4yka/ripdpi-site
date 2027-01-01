@@ -67,5 +67,10 @@
     "workerd@1.20261201.1": true,
     "simple-git-hooks": false,
     "fsevents": false
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
   }
 }
